@@ -514,6 +514,7 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
 
     let e_open = entry.clone();
     let e_reveal = entry.clone();
+    let e_annotate = entry.clone();
     let e_url = entry.clone();
     let e_copy_img = entry.clone();
     let e_fav = entry.clone();
@@ -521,6 +522,7 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
     let e_rm = entry.clone();
     let e_del = entry.clone();
 
+    let c_annotate = ctrl.clone();
     let c_copy_img = ctrl.clone();
     let c_copy_url = ctrl.clone();
     let c_fav = ctrl.clone();
@@ -531,6 +533,7 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
     let is_fav = entry.favorite();
     let is_persisted = entry.is_persisted();
     let has_local = entry.can_open_local_file();
+    let is_image = entry.matches_media(sharex_history::MediaFilter::Images);
     let has_url = entry.has_remote_url();
     let url_display = if !entry.shortened_url.is_empty() {
         entry.shortened_url.clone()
@@ -599,6 +602,14 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
                             v.child(ui::secondary_btn("Open File", move || tasks::open_entry_file(&e_open)))
                                 .child(ui::secondary_btn("Open Folder", move || tasks::reveal_entry_folder(&e_reveal)))
                                 .child(ui::secondary_btn("Copy Image", move || tasks::copy_entry_image(&e_copy_img, &c_copy_img)))
+                        })
+                        .when(has_local && is_image, |v| {
+                            v.child(ui::secondary_btn("Annotate", move || {
+                                crate::editor::open_editor_for_file(
+                                    std::path::PathBuf::from(&e_annotate.file_path),
+                                    &c_annotate,
+                                );
+                            }))
                         })
                         .when(has_url, |v| {
                             let u = url_display.clone();

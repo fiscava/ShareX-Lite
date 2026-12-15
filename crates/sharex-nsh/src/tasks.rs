@@ -44,14 +44,24 @@ pub fn run_job(job: HotkeyType, ctrl: &AppController) {
         HotkeyType::PrintScreen => capture_fullscreen(ctrl, None),
         HotkeyType::ActiveWindow => capture_active_window(ctrl, None),
         HotkeyType::RectangleRegion => {
-            // Stage 3 replaces this fallback with the interactive Wayland/NSH region selector.
-            capture_fullscreen(ctrl, Some("Region capture (Stage 3 overlay pending): captured full desktop".into()));
+            crate::region::start_region_capture(ctrl, crate::region::RegionPurpose::CaptureScreenshot);
         }
         HotkeyType::ScrollingCapture => {
-            ctrl.set_status(Some("Scrolling capture UI arrives in Stage 3.".into()));
+            crate::region::start_region_capture(ctrl, crate::region::RegionPurpose::ScrollingCapture);
         }
-        HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => {
-            ctrl.set_status(Some("Screen recorder bar and border arrive in Stage 3.".into()));
+        HotkeyType::ScreenRecorder => {
+            if crate::recording::is_recording() {
+                crate::recording::stop_recording();
+            } else {
+                crate::region::start_region_capture(ctrl, crate::region::RegionPurpose::ScreenRecord { is_gif: false });
+            }
+        }
+        HotkeyType::ScreenRecorderGIF => {
+            if crate::recording::is_recording() {
+                crate::recording::stop_recording();
+            } else {
+                crate::region::start_region_capture(ctrl, crate::region::RegionPurpose::ScreenRecord { is_gif: true });
+            }
         }
         HotkeyType::DisableHotkeys => {
             let disabled = {
@@ -329,6 +339,82 @@ pub fn complete_captured_image(
                 timeline_id: final_timeline_id,
             },
             toast_dur,
+        );
+    }
+}
+
+/// Records a saved file (e.g. a completed screen recording) into `History.db` and optionally uploads it.
+pub fn record_completed_file(
+    path: PathBuf,
+    kind: &str,
+    should_upload: bool,
+    destination_override: Option<String>,
+    task: &TaskSettings,
+    ctrl: &AppController,
+) {
+    let fname = file_name(&path);
+    let mut uploaded_url = String::new();
+    let mut deletion_url = String::new();
+    let mut host = String::new();
+
+    if should_upload {
+        let dest = destination_override.unwrap_or_else(|| {
+            if task.file_destination.is_empty() { "ImgFish".into() } else { task.file_destination.clone() }
+        });
+        if let Ok(bytes) = std::fs::read(&path) {
+            let uploaders_cfg = ctrl.core.lock().unwrap().uploaders.clone();
+            let interaction: Arc<dyn Interaction> = Arc::new(NoInteraction);
+            let job = Job::default();
+            let res = upload_file_to_kind(&job, &uploaders_cfg, &dest, DataKind::File, Arc::from(bytes), &fname, &interaction);
+            if res.is_success && !res.url.is_empty() {
+                uploaded_url = res.url;
+                deletion_url = res.deletion_url;
+                host = sharex_core::destinations::FILE_DESTINATIONS.describe(&dest).into();
+                if task.after_upload_job.contains(AfterUploadTasks::CopyURLToClipboard) {
+                    let _ = sharex_core::clipboard::copy_text(&uploaded_url);
+                }
+            } else if let Some(err) = res.errors.first() {
+                ctrl.set_status(Some(format!("Upload failed: {err}")));
+            }
+        }
+    }
+
+    let mut item = HistoryItem {
+        file_name: fname.clone(),
+        file_path: path.to_string_lossy().into_owned(),
+        date_time: Some(now()),
+        kind: kind.into(),
+        host,
+        url: uploaded_url.clone(),
+        deletion_url,
+        ..Default::default()
+    };
+    let tid = {
+        let mut guard = ctrl.core.lock().unwrap();
+        guard
+            .open_history()
+            .and_then(|mut h| {
+                h.append(std::slice::from_mut(&mut item))?;
+                let live_id = guard.timeline.start_live_task(&fname, kind, "Saving");
+                guard.timeline.promote_live_task(live_id, item.clone());
+                Ok(TimelineId::Persisted(item.id))
+            })
+            .ok()
+    };
+    ctrl.publish_timeline();
+    let general = task.general();
+    if general.show_toast_notification_after_task_completed {
+        show_toast(
+            ctrl,
+            ToastItem {
+                id: next_toast_id(),
+                title: fname,
+                subtitle: if !uploaded_url.is_empty() { uploaded_url.clone() } else { path.to_string_lossy().into_owned() },
+                file_path: Some(path),
+                url: (!uploaded_url.is_empty()).then_some(uploaded_url),
+                timeline_id: tid,
+            },
+            general.toast_window_duration,
         );
     }
 }

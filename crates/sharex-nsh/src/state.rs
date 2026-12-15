@@ -1,7 +1,9 @@
 //! Core ShareX-Lite application state, settings persistence, and reactive NSH signals.
 
 use crate::thumbs::ThumbStore;
-use nsh_core::prelude::*;
+use nsh_core::{element::ImageSrc, prelude::*};
+use sharex_annotate::EditorTool;
+use sharex_capture::PixelRect;
 use sharex_core::AppPaths;
 use sharex_core::enums::HotkeyType;
 use sharex_core::settings::{
@@ -223,6 +225,26 @@ pub struct UiSignals {
     pub toast: Signal<Option<ToastItem>>,
     pub settings_tab: Signal<usize>,
     pub config_rev: Signal<u64>,
+    // Stage 3 UI signals
+    pub region_open: Signal<bool>,
+    pub region_tick: Signal<u64>,
+    pub scroll_open: Signal<bool>,
+    pub scroll_status: Signal<String>,
+    pub scroll_dims: Signal<String>,
+    pub scroll_preview: Signal<Option<ImageSrc>>,
+    pub scroll_done: Signal<bool>,
+    pub rec_open: Signal<bool>,
+    pub rec_paused: Signal<bool>,
+    pub rec_is_gif: Signal<bool>,
+    pub rec_elapsed_ms: Signal<u64>,
+    pub rec_rect: Signal<Option<PixelRect>>,
+    pub rec_status: Signal<String>,
+    pub editor_open: Signal<bool>,
+    pub editor_tick: Signal<u64>,
+    pub editor_tool: Signal<EditorTool>,
+    pub editor_status: Signal<String>,
+    pub editor_text_open: Signal<bool>,
+    pub editor_text_value: Signal<String>,
 }
 
 impl UiSignals {
@@ -246,6 +268,25 @@ impl UiSignals {
             toast: signal(None),
             settings_tab: signal(0),
             config_rev: signal(0),
+            region_open: signal(false),
+            region_tick: signal(0),
+            scroll_open: signal(false),
+            scroll_status: signal(String::new()),
+            scroll_dims: signal(String::new()),
+            scroll_preview: signal(None),
+            scroll_done: signal(false),
+            rec_open: signal(false),
+            rec_paused: signal(false),
+            rec_is_gif: signal(false),
+            rec_elapsed_ms: signal(0),
+            rec_rect: signal(None),
+            rec_status: signal(String::new()),
+            editor_open: signal(false),
+            editor_tick: signal(0),
+            editor_tool: signal(EditorTool::Rectangle),
+            editor_status: signal(String::new()),
+            editor_text_open: signal(false),
+            editor_text_value: signal(String::new()),
         }
     }
 }

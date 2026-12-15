@@ -18,11 +18,11 @@ ShareX-Lite is that 5%. Strip out everything else and focus on the things that a
 - Video recording, GIF and MP4
 - Save to a specified folder
 - Copy to clipboard
-- S3 support (to confirm)
+- S3 support
 
 ## Strip
 
-Everything not needed for the above, including uploaders other than S3 if S3 is confirmed, OCR, background remover, photo editor, image effects, tools, updater, and history, subject to dependency analysis. A crate is only removed once nothing kept depends on it, or that dependency is cut first.
+Everything not needed for the above, including uploaders other than S3, OCR, background remover, photo editor, image effects, tools, updater, and history, subject to dependency analysis. A crate is only removed once nothing kept depends on it, or that dependency is cut first.
 
 ## Approach
 
@@ -33,6 +33,5 @@ Everything not needed for the above, including uploaders other than S3 if S3 is 
 
 ## Open questions
 
-- Is S3 upload in scope, or folder and clipboard only?
 - Is OCR in scope?
 - Which platforms must Lite ship on first?

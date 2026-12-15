@@ -7993,6 +7993,7 @@ dependencies = [
 name = "sharex-nsh"
 version = "0.2.1"
 dependencies = [
+ "chrono",
  "env_logger",
  "log",
  "nsh-base",
@@ -8000,6 +8001,7 @@ dependencies = [
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
+ "sharex-history",
 ]
 
 [[package]]

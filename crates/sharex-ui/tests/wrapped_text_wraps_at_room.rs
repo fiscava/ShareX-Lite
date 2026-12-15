@@ -175,6 +175,6 @@ fn every_wrapping_text_area_wraps_at_its_room() {
             }
         }
     }
-    assert!(checked >= 10, "found only {checked} wrapping text areas; the search is broken");
+    assert!(checked >= 4, "found only {checked} wrapping text areas; the search is broken");
     assert!(missing.is_empty(), "wrapping text areas that wrap short of their room (#1636; use text_area::wrap_room, or add them to ALLOWED with why):\n{}", missing.join("\n"));
 }

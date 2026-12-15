@@ -139,7 +139,7 @@ impl Default for ImgFishSettings {
 
 /// `UploadersConfig.json`. Keeps Amazon S3 and img.fish settings explicitly typed and preserves
 /// any unknown legacy uploader fields in `other` so existing configs load without crashing.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct UploadersConfig {
     #[serde(deserialize_with = "de_null_default")]
@@ -157,6 +157,19 @@ pub struct UploadersConfig {
     /// The upload task's `AdvancedSettings.TextFormat` (`WorkerTask.CreateTaskReferenceHelper`).
     #[serde(skip)]
     pub task_text_format: String,
+}
+
+impl std::fmt::Debug for UploadersConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UploadersConfig")
+            .field("amazon_s3_settings", &self.amazon_s3_settings)
+            .field("img_fish_settings", &self.img_fish_settings)
+            .field("application_version", &self.application_version)
+            .field("other_len", &self.other.len())
+            .field("legacy_secrets", &self.legacy_secrets)
+            .field("task_text_format", &self.task_text_format)
+            .finish()
+    }
 }
 
 impl Default for UploadersConfig {
@@ -313,6 +326,19 @@ mod tests {
         assert!(cfg.other.contains_key("ImgurAccountType"));
         assert!(cfg.other.contains_key("FTPAccountList"));
         assert!(cfg.other.contains_key("CustomUploadersList"));
+    }
+
+    #[test]
+    fn debug_output_redacts_legacy_other_values() {
+        let legacy = r#"{
+            "FTPAccountList": [{"Name": "srv", "Password": "super-secret-legacy-password"}],
+            "DropboxOAuth2Info": {"Token": {"access_token": "tok_secret_999"}}
+        }"#;
+        let cfg = UploadersConfig::from_legacy_json(legacy).unwrap();
+        let dbg = format!("{cfg:?}");
+        assert!(dbg.contains("other_len: 2"), "{dbg}");
+        assert!(!dbg.contains("super-secret-legacy-password"), "{dbg}");
+        assert!(!dbg.contains("tok_secret_999"), "{dbg}");
     }
 
     /// The file that holds the passwords and tokens is readable by its owner only.

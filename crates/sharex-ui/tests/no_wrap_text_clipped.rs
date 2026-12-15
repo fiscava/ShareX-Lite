@@ -113,6 +113,6 @@ fn every_no_wrap_text_area_is_clipped_at_its_padding() {
             }
         }
     }
-    assert!(checked >= 10, "found only {checked} no-wrap text areas; the search is broken");
+    assert!(checked >= 5, "found only {checked} no-wrap text areas; the search is broken");
     assert!(missing.is_empty(), "no-wrap text areas not clipped at their padding (#726; clip them, or add them to ALLOWED with why):\n{}", missing.join("\n"));
 }

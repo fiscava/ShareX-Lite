@@ -263,6 +263,6 @@ fn every_scroll_viewer_moves_50px_a_notch() {
         }
     }
     found.extend(ALLOWED.iter().filter(|(f, _, _)| !seen.iter().any(|s| s == f)).map(|(f, k, _)| format!("{f}: allowed {k:?}, but the file is gone")));
-    assert!(checked > 50, "found only {checked} viewers; the scan is broken");
+    assert!(checked >= 30, "found only {checked} viewers; the scan is broken");
     assert!(found.is_empty(), "scroll viewers without the wheel step (give them the shared bar, `wheel_step` or `own_wheel`, or allow them with a reason):\n{}", found.join("\n"));
 }

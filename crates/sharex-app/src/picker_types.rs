@@ -7,15 +7,6 @@ use sharex_ui::open_dialog::{all_files, type_and_all};
 use sharex_ui::save_dialog::FileType;
 use std::path::{Path, PathBuf};
 
-/// What the video trimmer and the video player's Open lists (`VideoTrimmer_VideoFiles`), then "All files"
-/// (`VideoTrimmer_AllFiles`, `*`).
-pub(crate) fn trimmer_video_types() -> Vec<FileType> {
-    vec![
-        FileType::new(tr(t::VideoTrimmer_VideoFiles), &["mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv", "ts", "mts", "m2ts"]),
-        FileType::all(tr(t::VideoTrimmer_AllFiles)),
-    ]
-}
-
 /// The animated GIF trimmer's Open: GIF files, then "All files" (`VideoTrimmer_AllFiles`).
 pub(crate) fn gif_trimmer_types() -> Vec<FileType> {
     vec![FileType::new(tr(t::AnimatedGifTrimmer_GifFiles), &["gif"]), FileType::all(tr(t::VideoTrimmer_AllFiles))]
@@ -88,11 +79,6 @@ mod tests {
 
     #[test]
     fn the_trimmers_list_their_videos_then_all_files() {
-        let types = trimmer_video_types();
-        assert_eq!(types.len(), 2);
-        assert_eq!(pattern(&types, 0), "*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.wmv;*.ts;*.mts;*.m2ts");
-        assert_eq!(pattern(&types, 1), "*.*");
-        assert_eq!(types[1].name, tr(t::VideoTrimmer_AllFiles));
         let gif = gif_trimmer_types();
         assert_eq!(pattern(&gif, 0), "*.gif");
         assert_eq!(gif[1], FileType::all(tr(t::VideoTrimmer_AllFiles)));

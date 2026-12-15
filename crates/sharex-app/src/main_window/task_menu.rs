@@ -156,7 +156,6 @@ pub(super) enum Command {
     ResizeImage,
     TrimGif,
     BeautifyImage,
-    ImageEffects,
     PinToScreen,
     DeleteItem,
     DeleteFile,
@@ -315,7 +314,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle && any_image, item(Command::ResizeImage, tr(m::MainWindow_ResizeImage), i::RESIZE));
     add(idle && s.gif_file, item(Command::TrimGif, tr(m::MainWindow_TrimAnimatedGif), i::SCISSORS));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
-    add(idle && s.image_file, item(Command::ImageEffects, tr(m::MainWindow_AddImageEffects), i::MAGIC_WAND));
     add(idle && s.image_file, keyed(Command::PinToScreen, tr(m::MainWindow_PinToScreen), i::PIN, "Ctrl+P"));
     add(
         idle && !input.external_actions.is_empty(),
@@ -923,11 +921,6 @@ impl MainWindow {
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
                     let task = AppState::get(cx).default_task_settings();
                     crate::jobs::open_image_beautifier(Some(file(t)), task, cx);
-                }
-            }
-            Command::ImageEffects => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    crate::image_effects_window::show_tool(Some(file(t)), None, cx);
                 }
             }
             Command::PinToScreen => {

@@ -753,35 +753,6 @@ impl Pages {
         Page { id: "image", level: 0, icon: i::IMAGE, title: s(m::TaskSettingsWindow_Image), cards }
     }
 
-    /// `BuildImageEffectsPage`: the Image effects card, enabled while the image settings are this target's own.
-    fn image_effects_page(&self) -> Page {
-        let g = Some("UseDefaultImageSettings");
-        let t = self.t;
-        let hotkey = match t {
-            Target::Default => None,
-            Target::Hotkey(i) => Some(i),
-        };
-        Page {
-            id: "image-effects",
-            level: 0,
-            icon: i::MAGIC_WAND,
-            title: s(m::TaskSettingsWindow_Effects),
-            cards: vec![Card::new(
-                s(m::TaskSettingsWindow_ImageEffects),
-                vec![
-                    self.check(m::TaskSettingsWindow_ShowImageEffectsWindowAfterCapture, "ImageSettings.ShowImageEffectsWindowAfterCapture", g),
-                    self.check(m::TaskSettingsWindow_OnlyApplyEffectsToRegionCapture, "ImageSettings.ImageEffectOnlyRegionCapture", g),
-                    self.check(m::TaskSettingsWindow_UseRandomImageEffect, "ImageSettings.UseRandomImageEffect", g),
-                    Row::button(s(m::TaskSettingsWindow_ImageEffectsConfigurationWithEllipsis), move |_, cx| {
-                        crate::image_effects_window::show_presets(hotkey, cx)
-                    })
-                    .enabled_when(move |cx| t.overrides("UseDefaultImageSettings", cx)),
-                    Row::hint(tr(m::TaskSettingsWindow_YouCanEnableOrDisableImageEffectsFromAfterCaptureTasksAddImageEffects)),
-                ],
-            )],
-        }
-    }
-
     fn thumbnail_page(&self) -> Page {
         let g = Some("UseDefaultImageSettings");
         let t = self.t;
@@ -2365,7 +2336,6 @@ fn pages(
     pages.push(parent("general", i::SETTINGS, m::TaskSettingsWindow_General, p.override_card(m::TaskSettingsWindow_OverrideGeneralSettings, "UseDefaultGeneralSettings", None)));
     pages.push(child(p.notifications_page(ui, notification_buttons, cx)));
     pages.push(p.image_page(ui, cx));
-    pages.push(child(p.image_effects_page()));
     pages.push(child(p.thumbnail_page()));
     pages.push(p.capture_page(ui));
     pages.push(child(p.region_page()));
@@ -2874,7 +2844,7 @@ mod tests {
         // and buttons included (#722). The pages built from `Row`s, for a hotkey: every row but the override check
         // box has an enabled condition. (Custom rows take theirs on render.)
         let pages = Pages { t: Target::Hotkey(0) };
-        for page in [pages.region_page(), pages.thumbnail_page(), pages.file_naming_page(), pages.advanced_page(), pages.image_effects_page(), pages.clipboard_page()] {
+        for page in [pages.region_page(), pages.thumbnail_page(), pages.file_naming_page(), pages.advanced_page(), pages.clipboard_page()] {
             let overrides = [tr(m::TaskSettingsWindow_OverrideAdvancedSettings).to_string()];
             for (label, gated) in gated_rows(&page) {
                 assert!(gated || overrides.contains(&label), "{}: {label}", page.id);

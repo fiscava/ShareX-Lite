@@ -58,7 +58,6 @@ pub mod image_preview;
 pub mod image_resizer_window;
 pub mod image_splitter_window;
 pub mod image_thumbnailer_window;
-pub mod image_effects_window;
 pub mod image_watermark_window;
 pub mod image_viewer;
 pub mod inspect_window;
@@ -535,20 +534,6 @@ fn check_custom_uploader(cmd: &CliCommand, cx: &mut App) -> bool {
     true
 }
 
-/// `CheckImageEffect`: `-ImageEffect <file.sxie>` imports the image effect package.
-fn check_image_effect(cmd: &CliCommand, cx: &mut App) -> bool {
-    if !cmd.check_command("ImageEffect") {
-        return false;
-    }
-    if let Some(raw) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxie")) {
-        match resolve_cli_file_path(raw) {
-            Some(path) => image_effects_window::import_package_file(&path, cx),
-            None => log::warn!("image effect file not found: {raw}"),
-        }
-    }
-    true
-}
-
 fn check_cli_hotkey(cmd: &CliCommand, cx: &mut App) -> bool {
     let Some(job) = HotkeyType::from_name(&cmd.command) else {
         return false;
@@ -730,7 +715,6 @@ fn use_command_line_args(options: &StartOptions, cx: &mut App) {
     for cmd in &options.commands {
         if cmd.is_command {
             let handled = check_custom_uploader(cmd, cx)
-                || check_image_effect(cmd, cx)
                 || check_cli_hotkey(cmd, cx)
                 || check_cli_workflow(cmd, cx);
             if !handled && cmd.check_command("NativeMessagingInput") {

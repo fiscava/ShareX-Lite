@@ -35,7 +35,6 @@ fn windows() -> Vec<Opener> {
         ("drag and drop upload", |cx| crate::drag_drop_upload::show(None, cx)),
         ("auto capture", |cx| crate::auto_capture_window::show(TaskSettings::default(), cx)),
         ("scrolling capture", |cx| crate::scrolling_capture_window::start_stop(TaskSettings::default(), cx)),
-        ("image effects presets", |cx| crate::image_effects_window::show_presets(None, cx)),
         ("clipboard upload", |cx| crate::upload_dialogs::show_clipboard_upload(TaskSettings::default(), cx)),
         ("actions toolbar", crate::actions_toolbar::show),
         ("actions toolbar editor", |cx| crate::actions_toolbar_editor::open(None, None, |_| {}, cx)),

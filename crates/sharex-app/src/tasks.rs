@@ -278,17 +278,6 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         });
         return;
     }
-    if jobs.contains(AfterCaptureTasks::AddImageEffects) {
-        // `DoAfterCaptureJobs`: the effects before Annotate image. No image (`ApplyImageEffects` returned null) stops
-        // the task.
-        let mut rest = task.clone();
-        rest.after_capture_job.set(AfterCaptureTasks::AddImageEffects, false);
-        crate::image_effects_window::apply_after_capture(image, &task, cx, move |image, cx| match image {
-            Some(image) => run_image_task(image, metadata, rest, file_name, cx),
-            None => log::error!("applying image effects resulted in an empty image"),
-        });
-        return;
-    }
     if jobs.contains(AfterCaptureTasks::AnnotateImage) {
         // `TaskHelpers.AnnotateImage`: the editor opens in task mode and the task continues with the result.
         let mut rest = task.clone();

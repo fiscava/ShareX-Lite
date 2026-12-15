@@ -89,12 +89,33 @@ pub fn not_installed(browser: Browser) -> &'static str {
     }
 }
 
-/// The manifest the build ships for Windows (`crates/sharex-native-messaging-host/assets`), which names the host, its
-/// description and the extension allowed to talk to it.
+/// The manifest for Chrome or Firefox, naming the host, its description and the extension allowed to talk to it.
 fn asset(browser: Browser) -> &'static str {
     match browser {
-        Browser::Chrome => include_str!("../../../sharex-native-messaging-host/assets/host-manifest-chrome.json"),
-        Browser::Firefox => include_str!("../../../sharex-native-messaging-host/assets/host-manifest-firefox.json"),
+        Browser::Chrome => {
+            r#"{
+  "name": "com.getsharex.sharex",
+  "description": "ShareX",
+  "path": "sharex-native-messaging-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://nlkoigbdolhchiicbonbihbphgamnaoc/"
+  ]
+}
+"#
+        }
+        Browser::Firefox => {
+            r#"{
+  "name": "ShareX",
+  "description": "ShareX",
+  "path": "sharex-native-messaging-host.exe",
+  "type": "stdio",
+  "allowed_extensions": [
+    "firefox@getsharex.com"
+  ]
+}
+"#
+        }
     }
 }
 

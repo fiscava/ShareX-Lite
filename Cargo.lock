@@ -8457,14 +8457,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sharex-native-messaging-host"
-version = "0.2.1"
-dependencies = [
- "serde_json",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "sharex-ocr"
 version = "0.2.1"
 dependencies = [

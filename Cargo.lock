@@ -7296,7 +7296,6 @@ dependencies = [
  "image",
  "rusqlite",
  "serde_json",
- "sharex-l10n",
 ]
 
 [[package]]

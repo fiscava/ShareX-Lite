@@ -136,24 +136,15 @@ mod tests {
     // `LANGUAGE` is process-global, so tests that switch languages serialize on this lock.
     static LANG_LOCK: Mutex<()> = Mutex::new(());
 
-    /// #1518: Traditional Chinese locales outside Taiwan get zh-TW, not the first Chinese catalog (zh-CN).
+    /// English-only: every language code resolves to `"en"`.
     #[test]
-    fn traditional_chinese_locales_get_zh_tw() {
+    fn non_english_codes_fall_back_to_english() {
         let _guard = LANG_LOCK.lock().unwrap();
-        for code in ["zh-HK", "zh-MO", "zh-Hant-US", "zh-Hant", "zh-TW", "zh-hk", "zh_HK", "zh-Hant-HK", "zh-Hant-CN", "zh-hant-sg"] {
-            assert_eq!(set_language(code), "zh-TW", "{code}");
-            assert_eq!(language(), "zh-TW", "{code}");
+        assert_eq!(LANGUAGES, &["en"]);
+        for code in ["en", "en-US", "de-DE", "ja-JP", "zh-TW", "zh-HK", "zh-CN"] {
+            assert_eq!(set_language(code), "en", "{code}");
+            assert_eq!(language(), "en", "{code}");
         }
-        // Simplified, an unknown region and the bare language keep zh-CN, a script deciding before a region.
-        for code in ["zh-SG", "zh-CN", "zh", "zh-Hans", "zh-Hans-HK", "zh-Hans-TW", "zh-US"] {
-            assert_eq!(set_language(code), "zh-CN", "{code}");
-        }
-        // A four-digit subtag is a variant, not a script: the region decides.
-        assert_eq!(set_language("zh-HK-1994"), "zh-TW");
-        assert_eq!(set_language("zh-SG-1994"), "zh-CN");
-        // Another language with a region of Hong Kong is not Chinese.
-        assert_eq!(set_language("en-HK"), "en");
-        set_language("en");
     }
 
     #[test]
@@ -161,83 +152,44 @@ mod tests {
         let _guard = LANG_LOCK.lock().unwrap();
         set_language("en");
         assert_eq!(tr(image_editor::AnnotationToolbar_NewEllipsis), "New...");
-        assert_eq!(set_language("de-DE"), "de");
-        assert!(!tr(image_editor::AnnotationToolbar_NewEllipsis).is_empty());
-        // A key a language has not translated shows English. Every language may have every key translated, so check
-        // each key of each language instead of naming one that is not.
-        for (lang, code) in LANGUAGES.iter().enumerate() {
-            set_language(code);
-            for (catalog, &count) in CATALOG_KEY_COUNTS.iter().enumerate() {
-                for index in 0..count {
-                    let key = Key { catalog, index };
-                    let expected = slot(key, lang).or_else(|| slot(key, 0)).unwrap_or("");
-                    assert_eq!(tr(key), expected, "{code} {catalog} {index}");
-                }
+        assert_eq!(set_language("de-DE"), "en");
+        assert_eq!(tr(image_editor::AnnotationToolbar_NewEllipsis), "New...");
+        for (catalog, &count) in CATALOG_KEY_COUNTS.iter().enumerate() {
+            for index in 0..count {
+                let key = Key { catalog, index };
+                let expected = slot(key, 0).unwrap_or("");
+                assert_eq!(tr(key), expected, "{catalog} {index}");
             }
         }
         set_language("en");
         assert_eq!(language(), "en");
     }
 
-    /// Every language translates every key (an empty translation counts as missing). When a string is added to an
-    /// `en.yml`, add it to every language's file too; `python3 scripts/l10n-status.py --lang all` lists what is missing
-    /// with the English text.
     #[test]
-    fn every_language_translates_every_key() {
-        let mut missing = Vec::new();
-        for (lang, code) in LANGUAGES.iter().enumerate().skip(1) {
-            for (catalog, &count) in CATALOG_KEY_COUNTS.iter().enumerate() {
-                for index in 0..count {
-                    if slot(Key { catalog, index }, lang).is_none() {
-                        let name = slot_str(NAMES_BLOB, NAMES_SLOTS, CATALOG_NAME_OFFSETS[catalog] + index);
-                        missing.push(format!("{code} {}", name.unwrap_or("")));
-                    }
-                }
-            }
-        }
-        assert!(
-            missing.is_empty(),
-            "{} missing translations (python3 scripts/l10n-status.py --lang all lists them):\n{}",
-            missing.len(),
-            missing.iter().take(50).cloned().collect::<Vec<_>>().join("\n")
-        );
-    }
-
-    #[test]
-    fn rust_only_stand_ins_show_the_translated_sharex_string() {
+    fn rust_only_strings_are_english() {
         let _guard = LANG_LOCK.lock().unwrap();
         set_language("en");
         assert_eq!(tr(main::StartScreen_RunAtLogin), "Run ShareX when you log in");
         assert_eq!(tr(main::ApplicationSettingsWindow_System), "System");
-        assert_eq!(tr(screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg_Unix), "Path to ffmpeg");
-        for language in ["de", "ja-JP", "ar-YE"] {
-            assert_eq!(set_language(language), language);
-            let pairs = [
-                (main::StartScreen_RunAtLogin, main::ApplicationSettingsForm_cbStartWithWindows_Text),
-                (main::ApplicationSettingsWindow_System, main::MainMenuBuilder_ToolCategorySystem),
-                (
-                    main::ApplicationSettingsWindow_StartupDisabledInSystemSettings,
-                    main::ApplicationSettingsForm_cbStartWithWindows_DisabledByUser_Text,
-                ),
-                (screen_capture::FFmpegOptionsWindow_No_devices_found_Unix, screen_capture::FFmpegOptionsWindow_No_devices_found),
-            ];
-            for (rust_only, sharex) in pairs {
-                assert_eq!(tr(rust_only), tr(sharex), "{language}");
-            }
-            assert_ne!(tr(main::StartScreen_RunAtLogin), "Run ShareX when you log in", "{language}");
-            for (rust_only, sharex) in [
-                (screen_capture::FFmpegOptionsWindow_Browse_for_ffmpeg_Unix, screen_capture::FFmpegOptionsWindow_Browse_for_ffmpeg),
-                (screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg_Unix, screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg),
-            ] {
-                assert!(tr(sharex).contains("ffmpeg.exe"), "{language}");
-                assert_eq!(tr(rust_only), tr(sharex).replace("ffmpeg.exe", "ffmpeg"), "{language}");
-            }
+        assert_eq!(
+            tr(main::ApplicationSettingsWindow_StartupDisabledInSystemSettings),
+            "Startup has been disabled in the system settings",
+        );
+        assert_eq!(
+            tr(screen_capture::FFmpegOptionsWindow_No_devices_found_Unix),
+            "No capture devices found. Desktop capture is ready.",
+        );
+        for (rust_only, sharex) in [
+            (screen_capture::FFmpegOptionsWindow_Browse_for_ffmpeg_Unix, screen_capture::FFmpegOptionsWindow_Browse_for_ffmpeg),
+            (screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg_Unix, screen_capture::FFmpegOptionsWindow_Path_to_ffmpeg),
+        ] {
+            assert!(tr(sharex).contains("ffmpeg.exe"));
+            assert_eq!(tr(rust_only), tr(sharex).replace("ffmpeg.exe", "ffmpeg"));
         }
-        set_language("en");
     }
 
     #[test]
-    fn names_of_icon_only_buttons_are_english_and_translated() {
+    fn names_of_icon_only_buttons_are_english() {
         let _guard = LANG_LOCK.lock().unwrap();
         let names = [
             (main::AccessibleName_Accept, "Accept"),
@@ -252,7 +204,7 @@ mod tests {
         }
         set_language("de-DE");
         for (key, english) in names {
-            assert!(!tr(key).is_empty() && tr(key) != english, "{english}");
+            assert_eq!(tr(key), english, "{english}");
         }
         set_language("en");
     }

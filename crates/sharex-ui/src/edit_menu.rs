@@ -17,7 +17,7 @@
 
 use gpui::component::input::{Copy, Cut, Paste, SelectAll};
 use gpui::{App, Menu, MenuItem, OsAction};
-use sharex_l10n::{main, photo_editor, tr};
+use sharex_l10n::{main, tr};
 
 use crate::text_undo::{Redo, Undo};
 
@@ -35,13 +35,13 @@ fn menus() -> Vec<Menu> {
         // The application menu: AppKit titles the first menu with the app's name.
         Menu::new("ShareX"),
         Menu::new(tr(main::MainMenuBuilder_EditTools)).items([
-            MenuItem::os_action(tr(photo_editor::EditorCommands_Undo), Undo, OsAction::Undo),
-            MenuItem::os_action(tr(photo_editor::EditorCommands_Redo), Redo, OsAction::Redo),
+            MenuItem::os_action("Undo", Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", Redo, OsAction::Redo),
             MenuItem::separator(),
-            MenuItem::os_action(tr(photo_editor::EditorCommands_Cut), Cut, OsAction::Cut),
-            MenuItem::os_action(tr(photo_editor::EditorCommands_Copy), Copy, OsAction::Copy),
-            MenuItem::os_action(tr(photo_editor::EditorCommands_Paste), Paste, OsAction::Paste),
-            MenuItem::os_action(tr(photo_editor::EditorCommands_SelectAll), SelectAll, OsAction::SelectAll),
+            MenuItem::os_action("Cut", Cut, OsAction::Cut),
+            MenuItem::os_action("Copy", Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", Paste, OsAction::Paste),
+            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
         ]),
     ]
 }

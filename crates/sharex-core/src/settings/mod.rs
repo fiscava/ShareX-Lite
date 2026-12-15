@@ -643,7 +643,7 @@ mod tests {
         assert!(json.contains("\"Hotkey\":\"PrintScreen, Control\""));
         assert!(json.contains("\"GeneralSettings\":null"));
         let back: HotkeysConfig = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.hotkeys.len(), 5);
+        assert_eq!(back.hotkeys.len(), 3);
         let defaults = TaskSettings::default();
         let resolved = back.hotkeys[0].task_settings.resolved(&defaults);
         assert_eq!(resolved.job, crate::HotkeyType::RectangleRegion);

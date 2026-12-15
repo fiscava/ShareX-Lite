@@ -40,10 +40,6 @@ fn job(job: HotkeyType) -> impl Fn(&mut App) + 'static {
     move |cx| jobs::execute_job(job, None, cx)
 }
 
-fn not_ported(name: &'static str) -> impl Fn(&mut App) + 'static {
-    move |cx| crate::main_window::show_message(&format!("{name}: not available yet in this version."), cx)
-}
-
 /// Whether a separator goes immediately before `section` in the main window navigation: the four group starts
 /// (`AfterCaptureTasks`, `ApplicationSettings`, `ScreenshotsFolder`, `Debug`), which sit at indices 4, 7, 12 and 16
 /// when all sections are shown and stay on their groups when upload entries are left out.
@@ -76,9 +72,6 @@ pub fn navigation(cx: &App) -> Vec<NavSection> {
     }
     v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
     v.push(menu(tr(m::MainMenuBuilder_Debug), i::BUG, debug_menu));
-    v.push(command(tr(m::MainMenuBuilder_Donate), i::HEART, |_| open_url("https://getsharex.com/donate")));
-    v.push(command(tr(m::MainMenuBuilder_FollowShareX), i::FOLLOW, |_| open_url("https://x.com/ShareX")));
-    v.push(command(tr(m::MainMenuBuilder_Discord), i::DISCORD, |_| open_url("https://discord.gg/ShareX")));
     v.push(command(tr(m::MainMenuBuilder_About), i::INFO, crate::about_window::show));
     v
 }
@@ -97,19 +90,10 @@ fn capture_menu(cx: &App, hide: bool) -> Vec<FlyoutEntry> {
     let capture = AppState::get(cx).config.default_task_settings.capture();
     let delay = capture.screenshot_delay;
     vec![
-        FlyoutEntry::item(tr(m::MainMenuBuilder_Fullscreen), i::FULLSCREEN, self::capture(CaptureKind::Fullscreen, hide)),
-        FlyoutEntry::parent(tr(m::MainMenuBuilder_Window), i::WINDOW, move |cx| window_menu(cx, hide)),
-        FlyoutEntry::parent(tr(m::MainMenuBuilder_Monitor), i::MONITOR, move |cx| monitor_menu(cx, hide)),
         FlyoutEntry::item(tr(m::MainMenuBuilder_Region), i::REGION, self::capture(CaptureKind::Region, hide)),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_RegionTransparent), i::REGION_TRANSPARENT, move |cx| {
-            let task = AppState::get(cx).default_task_settings();
-            jobs::transparent_region_from_menu(task, hide, cx);
-        }),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_LastRegion), i::LAST_REGION, self::capture(CaptureKind::LastRegion, hide)),
+        FlyoutEntry::item(tr(m::MainMenuBuilder_ScrollingCapture), i::SCROLLING_CAPTURE, |cx| crate::scrolling_capture_window::start_stop(AppState::get(cx).default_task_settings(), cx)),
         FlyoutEntry::item(tr(m::MainMenuBuilder_ScreenRecording), i::SCREEN_RECORDING, job(HotkeyType::ScreenRecorder)),
         FlyoutEntry::item(tr(m::MainMenuBuilder_ScreenRecordingGif), i::FILM, job(HotkeyType::ScreenRecorderGIF)),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_ScrollingCapture), i::SCROLLING_CAPTURE, |cx| crate::scrolling_capture_window::start_stop(AppState::get(cx).default_task_settings(), cx)),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_AutoCapture), i::AUTO_CAPTURE, |cx| crate::auto_capture_window::show(AppState::get(cx).default_task_settings(), cx)),
         FlyoutEntry::Separator,
         FlyoutEntry::item(tr(m::MainMenuBuilder_ShowCursor), i::POINTER, |cx| {
             let c = AppState::get_mut(cx).config.default_task_settings.capture_settings.get_or_insert_with(Default::default);
@@ -122,52 +106,6 @@ fn capture_menu(cx: &App, hide: bool) -> Vec<FlyoutEntry> {
 
 fn format_delay(v: f64) -> String {
     sharex_core::locale::decimal_up_to(v, 1)
-}
-
-/// `BuildWindowMenu`: the visible windows with their icons; one is restored, activated and captured
-/// (`new CaptureWindow(handle).Capture(!_trayMenu)`).
-fn window_menu(_: &App, hide: bool) -> Vec<FlyoutEntry> {
-    let mut items: Vec<FlyoutEntry> = sharex_capture::visible_windows()
-        .into_iter()
-        .map(|w| {
-            // `Truncate(50, "...")`.
-            let title: String = if w.title.chars().count() > 50 { w.title.chars().take(50).collect::<String>() + "..." } else { w.title.clone() };
-            let handle = w.handle;
-            FlyoutEntry::item(title, "", move |cx| {
-                let task = AppState::get(cx).default_task_settings();
-                // `AllowAutoHideForm`: the main window is not hidden when it is the window captured. Picked from its
-                // own Capture menu, it is captured once it has drawn itself without the flyout (C# closes the menu in
-                // the click). Its handle is read from a task: the click runs inside the main window's update, where
-                // the window can't be read.
-                cx.spawn(async move |cx| {
-                    let own = hide && cx.update(crate::main_window::native_handle).is_some_and(|h| h as u64 == handle);
-                    if own {
-                        crate::main_window::frame_without_flyout(cx).await;
-                    }
-                    cx.update(|cx| jobs::capture(CaptureKind::Window(handle), task, hide && !own, cx));
-                })
-                .detach();
-            })
-        })
-        .collect();
-    if items.is_empty() {
-        items.push(FlyoutEntry::disabled(tr(m::MainMenuBuilder_NoWindowsFound), i::WINDOW));
-    }
-    items
-}
-
-fn monitor_menu(_: &App, hide: bool) -> Vec<FlyoutEntry> {
-    let monitors = sharex_capture::monitors().unwrap_or_default();
-    monitors
-        .iter()
-        .enumerate()
-        .map(|(index, mon)| {
-            FlyoutEntry::item(format!("{}. {}x{}", index + 1, mon.bounds.width, mon.bounds.height), i::MONITOR, move |cx| {
-                let task = AppState::get(cx).default_task_settings();
-                jobs::capture(CaptureKind::Monitor(index), task, hide, cx);
-            })
-        })
-        .collect()
 }
 
 fn delay_menu(cx: &App) -> Vec<FlyoutEntry> {
@@ -200,10 +138,7 @@ fn upload_menu(_: &App) -> Vec<FlyoutEntry> {
             let task = AppState::get(cx).default_task_settings();
             crate::upload_dialogs::clipboard_upload_main_window(task, cx);
         }),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_UploadText), i::FILE_TEXT, job(HotkeyType::UploadText)),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_UploadUrl), i::LINK, job(HotkeyType::UploadURL)),
         FlyoutEntry::item(tr(m::MainMenuBuilder_DragAndDropUpload), i::DRAG_DROP_UPLOAD, job(HotkeyType::DragDropUpload)),
-        FlyoutEntry::item(tr(m::MainMenuBuilder_ShortenUrl), i::SHORT_LINK, job(HotkeyType::ShortenURL)),
     ]
 }
 
@@ -244,21 +179,64 @@ fn workflow_entries(hotkeys: &[sharex_core::settings::HotkeySettings], only_edit
     items
 }
 
-/// Whether ShareX offers `job` on this platform: the Borderless window and the Mouse highlighter only where they can
-/// run (D164, #1532). ShareX lists them everywhere and they can only fail. A hotkey already set to one still runs it.
-/// The Pixel editor is never offered: the Rust app has none (DIFFERENCES.md), so a hotkey kept from older settings
-/// stays listed and does nothing.
+/// Whether ShareX-Lite offers `job` in Hotkey Settings and tray action pickers (SXLIP001).
+/// A hotkey already set to a legacy job stays listed so existing configs do not break.
 pub fn job_offered(job: HotkeyType) -> bool {
-    offered_with(job, false, false)
+    use HotkeyType::*;
+    matches!(
+        job,
+        None
+            | FileUpload
+            | FolderUpload
+            | ClipboardUpload
+            | DragDropUpload
+            | StopUploads
+            | RectangleRegion
+            | ScrollingCapture
+            | ScreenRecorder
+            | ScreenRecorderGIF
+            | StopScreenRecording
+            | PauseScreenRecording
+            | AbortScreenRecording
+            | ImageEditor
+            | ImageViewer
+            | DisableHotkeys
+            | OpenMainWindow
+            | OpenScreenshotsFolder
+            | ToggleTrayMenu
+            | ExitShareX
+    )
 }
 
-fn offered_with(job: HotkeyType, borderless: bool, highlighter: bool) -> bool {
-    match job {
-        HotkeyType::BorderlessWindow | HotkeyType::ActiveWindowBorderless => borderless,
-        HotkeyType::MouseHighlighter => highlighter,
-        HotkeyType::PixelEditor => false,
-        _ => true,
-    }
+/// Whether `flag` is offered in After capture task menus and settings in ShareX-Lite.
+pub(crate) fn after_capture_task_offered(flag: AfterCaptureTasks) -> bool {
+    matches!(
+        flag,
+        AfterCaptureTasks::ShowAfterCaptureWindow
+            | AfterCaptureTasks::AnnotateImage
+            | AfterCaptureTasks::CopyImageToClipboard
+            | AfterCaptureTasks::SaveImageToFile
+            | AfterCaptureTasks::SaveImageToFileWithDialog
+            | AfterCaptureTasks::SaveThumbnailImageToFile
+            | AfterCaptureTasks::PerformActions
+            | AfterCaptureTasks::CopyFileToClipboard
+            | AfterCaptureTasks::CopyFilePathToClipboard
+            | AfterCaptureTasks::CopyFolderPathToClipboard
+            | AfterCaptureTasks::ShowInExplorer
+            | AfterCaptureTasks::ShowBeforeUploadWindow
+            | AfterCaptureTasks::UploadImageToHost
+            | AfterCaptureTasks::DeleteFile
+    )
+}
+
+/// Whether `flag` is offered in After upload task menus and settings in ShareX-Lite.
+pub(crate) fn after_upload_task_offered(flag: AfterUploadTasks) -> bool {
+    matches!(
+        flag,
+        AfterUploadTasks::ShowAfterUploadWindow
+            | AfterUploadTasks::CopyURLToClipboard
+            | AfterUploadTasks::OpenURL
+    )
 }
 
 /// `TaskHelpers.FindMenuIcon`.
@@ -359,40 +337,21 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
 /// in `HiddenTools` (the names of the label strings). `hide` is `!_trayMenu`: OCR from the main window's grid hides it.
 fn tool_categories(cx: &App, _hide: bool) -> Vec<ToolCategory> {
     let hidden = &AppState::get(cx).config.hidden_tools;
-    let tool = |id: &'static str, label: &'static str, icon: &'static str| ToolEntry {
+    let tool = |id: &'static str, label: &'static str, icon: &'static str, job_kind: HotkeyType| ToolEntry {
         id,
         label: label.into(),
         icon,
         badge: None,
         visible: !hidden.iter().any(|h| h == id),
         enabled: true,
-        action: Rc::new(not_ported(label)),
+        action: Rc::new(job(job_kind)),
     };
-    macro_rules! t {
-        ($key:ident, $icon:expr) => {
-            tool(stringify!($key), tr(m::$key), $icon)
-        };
-    }
-    let mut image_editor = t!(MainMenuBuilder_ImageEditor, i::IMAGE_EDITOR);
-    image_editor.action = Rc::new(job(HotkeyType::ImageEditor));
-    let mut image_viewer = t!(MainMenuBuilder_ImageViewer, i::EYE);
-    image_viewer.action = Rc::new(job(HotkeyType::ImageViewer));
-    let mut pin_to_screen = t!(MainMenuBuilder_PinToScreenDialog, i::PIN);
-    pin_to_screen.action = Rc::new(job(HotkeyType::PinToScreen));
-    vec![
-        ToolCategory::new(
-            tr(m::MainMenuBuilder_ToolCategoryScreen),
-            vec![pin_to_screen],
-        ),
-        ToolCategory::new(
-            tr(m::MainMenuBuilder_ToolCategoryImages),
-            vec![
-                ToolEntry { action: Rc::new(job(HotkeyType::ImageBeautifier)), ..t!(MainMenuBuilder_ImageBeautifier, i::IMAGE_BEAUTIFIER) },
-                image_editor,
-                image_viewer,
-            ],
-        ),
-    ]
+    let image_editor = tool("MainMenuBuilder_ImageEditor", tr(m::MainMenuBuilder_ImageEditor), i::IMAGE_EDITOR, HotkeyType::ImageEditor);
+    let image_viewer = tool("MainMenuBuilder_ImageViewer", tr(m::MainMenuBuilder_ImageViewer), i::EYE, HotkeyType::ImageViewer);
+    vec![ToolCategory::new(
+        tr(m::MainMenuBuilder_ToolCategoryImages),
+        vec![image_editor, image_viewer],
+    )]
 }
 
 /// The Tools grid's tools, and `SetToolVisibility` (saved right away, as ShareX does). `hide` is `!_trayMenu`: true
@@ -455,6 +414,7 @@ fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
     let uploads = !crate::upload::upload_menus_hidden(cx);
     AfterCaptureTasks::ALL
         .iter()
+        .filter(|(f, _)| after_capture_task_offered(*f))
         .filter(|(f, _)| uploads || !(*f == AfterCaptureTasks::ShowBeforeUploadWindow || *f == AfterCaptureTasks::UploadImageToHost))
         .map(|(flag, _)| {
             let flag = *flag;
@@ -470,11 +430,8 @@ fn after_capture_menu(cx: &App) -> Vec<FlyoutEntry> {
 fn after_upload_icon(t: AfterUploadTasks) -> &'static str {
     match AfterUploadTasks::name_of(t) {
         "ShowAfterUploadWindow" => i::WINDOW,
-        "UseURLShortener" => i::SHORT_LINK,
-        "ShareURL" => i::SHARE,
         "CopyURLToClipboard" => i::CLIPBOARD_LINK,
         "OpenURL" => i::EXTERNAL_LINK,
-        "ShowQRCode" => i::QR_CODE,
         _ => i::CIRCLE,
     }
 }
@@ -483,6 +440,7 @@ fn after_upload_menu(cx: &App) -> Vec<FlyoutEntry> {
     let value = AppState::get(cx).config.default_task_settings.after_upload_job;
     AfterUploadTasks::ALL
         .iter()
+        .filter(|(f, _)| after_upload_task_offered(*f))
         .map(|(flag, _)| {
             let flag = *flag;
             FlyoutEntry::item(sharex_core::text::after_upload_task_description(flag), after_upload_icon(flag), move |cx| {
@@ -669,12 +627,8 @@ fn debug_menu(cx: &App) -> Vec<FlyoutEntry> {
         FlyoutEntry::item(tr(m::MainMenuBuilder_DisplayDiagnostics), i::MONITOR, crate::display_diagnostics_window::show),
     ];
     if uploads {
-        // `MainFormCommand.Test*`: the ShareX logo, a line of text and the website, with the default task.
+        // `MainFormCommand.Test*`: the ShareX logo uploaded as an image or file with the default task.
         v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_TestImageUpload), i::IMAGE_UPLOAD, |cx| test_image_upload(false, cx)));
-        v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_TestTextUpload), i::FILE_UPLOAD, |cx| {
-            let task = AppState::get(cx).default_task_settings();
-            crate::upload_jobs::upload_text(tr(m::MainForm_tsmiTestTextUpload_Click_Text_upload_test).to_owned(), task, false, cx);
-        }));
         v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_TestFileUpload), i::UPLOAD, |cx| test_image_upload(true, cx)));
     }
     v
@@ -738,7 +692,6 @@ pub fn tray_menu(cx: &App) -> Vec<FlyoutEntry> {
         v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_RestartAsAdministrator), i::RESTART_AS_ADMIN, |cx| crate::restart(true, cx)));
     }
     v.extend(crate::recent_tasks::tray_entry(cx));
-    v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ActionsToolbar), i::TOOLBAR, job(HotkeyType::ToggleActionsToolbar)));
     v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ShowShareX), i::WINDOW, job(HotkeyType::OpenMainWindow)));
     v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_Exit), i::EXIT, job(HotkeyType::ExitShareX)));
     v
@@ -814,24 +767,44 @@ mod tests {
         assert_eq!(labels(workflow_entries(&[], false, false)), vec![tr(m::MainMenuBuilder_AddWorkflowsFromHotkeySettings).to_string()]);
     }
 
-    /// D164 (#1532): the Borderless window jobs and the Mouse highlighter are offered only where they can run.
+    /// Only Lite-scope jobs are offered in pickers (SXLIP001).
     #[test]
-    fn windows_only_tools_are_offered_only_where_they_run() {
-        for job in [HotkeyType::BorderlessWindow, HotkeyType::ActiveWindowBorderless] {
-            assert!(offered_with(job, true, false));
-            assert!(!offered_with(job, false, true));
+    fn lite_jobs_are_offered_and_stripped_jobs_are_hidden() {
+        for kept in [
+            HotkeyType::RectangleRegion,
+            HotkeyType::ScrollingCapture,
+            HotkeyType::ScreenRecorder,
+            HotkeyType::ScreenRecorderGIF,
+            HotkeyType::ImageEditor,
+            HotkeyType::ImageViewer,
+            HotkeyType::FileUpload,
+            HotkeyType::ClipboardUpload,
+            HotkeyType::OpenScreenshotsFolder,
+            HotkeyType::ExitShareX,
+        ] {
+            assert!(job_offered(kept), "{kept:?} should be offered");
         }
-        assert!(offered_with(HotkeyType::MouseHighlighter, false, true));
-        assert!(!offered_with(HotkeyType::MouseHighlighter, true, false));
-        assert!(offered_with(HotkeyType::ColorPicker, false, false));
-    }
-
-    /// The Pixel editor is not part of the Rust app: no platform offers its job.
-    #[test]
-    fn the_pixel_editor_is_never_offered() {
-        for (borderless, highlighter) in [(false, false), (true, true)] {
-            assert!(!offered_with(HotkeyType::PixelEditor, borderless, highlighter));
+        for stripped in [
+            HotkeyType::PrintScreen,
+            HotkeyType::ActiveWindow,
+            HotkeyType::AutoCapture,
+            HotkeyType::ShortenURL,
+            HotkeyType::ColorPicker,
+            HotkeyType::MouseHighlighter,
+            HotkeyType::BorderlessWindow,
+            HotkeyType::PinToScreen,
+            HotkeyType::PixelEditor,
+            HotkeyType::ToggleActionsToolbar,
+            HotkeyType::OpenHistory,
+        ] {
+            assert!(!job_offered(stripped), "{stripped:?} should not be offered");
         }
+        assert!(after_upload_task_offered(AfterUploadTasks::CopyURLToClipboard));
+        assert!(after_upload_task_offered(AfterUploadTasks::OpenURL));
+        assert!(after_upload_task_offered(AfterUploadTasks::ShowAfterUploadWindow));
+        assert!(!after_upload_task_offered(AfterUploadTasks::UseURLShortener));
+        assert!(!after_upload_task_offered(AfterUploadTasks::ShareURL));
+        assert!(!after_upload_task_offered(AfterUploadTasks::ShowQRCode));
     }
 
     /// Restart as administrator is a Windows item: ShareX can't restart elevated on macOS or Linux (D159, #1501).

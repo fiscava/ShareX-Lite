@@ -417,12 +417,19 @@ impl Pages {
         let after_capture = Row::menu(
             None,
             |_| i::IMAGE_UPLOAD,
-            move |cx| flags_text(t.shown(cx).after_capture_job.0, AfterCaptureTasks::ALL.iter().map(|(f, n)| (f.0, *n)).collect(), "AfterCaptureTasks"),
+            move |cx| {
+                flags_text(
+                    t.shown(cx).after_capture_job.0,
+                    AfterCaptureTasks::ALL.iter().filter(|(f, _)| crate::menus::after_capture_task_offered(*f)).map(|(f, n)| (f.0, *n)).collect(),
+                    "AfterCaptureTasks",
+                )
+            },
             300.0,
             move |cx| {
                 let value = t.shown(cx).after_capture_job;
                 AfterCaptureTasks::ALL
                     .iter()
+                    .filter(|(flag, _)| crate::menus::after_capture_task_offered(*flag))
                     .map(|(flag, _)| {
                         let flag = *flag;
                         FlyoutEntry::item(text::after_capture_task_description(flag), "", move |cx| t.update(cx, |task, _| task.after_capture_job.toggle(flag)))
@@ -436,12 +443,19 @@ impl Pages {
         let after_upload = Row::menu(
             None,
             |_| i::CLOUD_UPLOAD,
-            move |cx| flags_text(t.shown(cx).after_upload_job.0, AfterUploadTasks::ALL.iter().map(|(f, n)| (f.0, *n)).collect(), "AfterUploadTasks"),
+            move |cx| {
+                flags_text(
+                    t.shown(cx).after_upload_job.0,
+                    AfterUploadTasks::ALL.iter().filter(|(f, _)| crate::menus::after_upload_task_offered(*f)).map(|(f, n)| (f.0, *n)).collect(),
+                    "AfterUploadTasks",
+                )
+            },
             300.0,
             move |cx| {
                 let value = t.shown(cx).after_upload_job;
                 AfterUploadTasks::ALL
                     .iter()
+                    .filter(|(flag, _)| crate::menus::after_upload_task_offered(*flag))
                     .map(|(flag, _)| {
                         let flag = *flag;
                         FlyoutEntry::item(text::after_upload_task_description(flag), "", move |cx| t.update(cx, |task, _| task.after_upload_job.toggle(flag)))
@@ -1052,9 +1066,6 @@ impl Pages {
                 s(m::TaskSettingsWindow_ClipboardContent),
                 vec![
                     self.check(m::TaskSettingsWindow_IfClipboardContainsAFileURLDownloadAndUploadIt, "UploadSettings.ClipboardUploadURLContents", g),
-                    self.check(m::TaskSettingsWindow_IfClipboardContainsAURLUseURLShortener, "UploadSettings.ClipboardUploadShortenURL", g),
-                    self.check(m::TaskSettingsWindow_IfClipboardContainsAURLShareItUsingURLSharingService, "UploadSettings.ClipboardUploadShareURL", g),
-                    self.check(m::TaskSettingsWindow_IfClipboardContainsAFolderPathIndexAndUploadIt, "UploadSettings.ClipboardUploadAutoIndexFolder", g),
                 ],
             )],
         }
@@ -1995,7 +2006,6 @@ const ADVANCED_SETTINGS: &[AdvancedSetting] = &[
     AdvancedSetting { path: "AdvancedSettings.ClipboardContentFormat", category: "After upload", title: m::TaskSettingsWindow_ClipboardContentFormat, kind: AdvancedKind::UploadFormat },
     AdvancedSetting { path: "AdvancedSettings.BalloonTipContentFormat", category: "After upload", title: m::TaskSettingsWindow_BalloonTipContentFormat, kind: AdvancedKind::UploadFormat },
     AdvancedSetting { path: "AdvancedSettings.OpenURLFormat", category: "After upload", title: m::TaskSettingsWindow_OpenURLFormat, kind: AdvancedKind::UploadFormat },
-    AdvancedSetting { path: "AdvancedSettings.AutoShortenURLLength", category: "After upload", title: m::TaskSettingsWindow_AutoShortenURLLength, kind: AdvancedKind::Number },
     AdvancedSetting { path: "AdvancedSettings.AutoCloseAfterUploadForm", category: "After upload", title: m::TaskSettingsWindow_AutoCloseAfterUploadForm, kind: AdvancedKind::Check },
     AdvancedSetting { path: "AdvancedSettings.NamePatternMaxLength", category: "Name pattern", title: m::TaskSettingsWindow_NamePatternMaxLength, kind: AdvancedKind::Number },
     AdvancedSetting { path: "AdvancedSettings.NamePatternMaxTitleLength", category: "Name pattern", title: m::TaskSettingsWindow_NamePatternMaxTitleLength, kind: AdvancedKind::Number },
@@ -2596,7 +2606,6 @@ mod tests {
                     "Clipboard content format:",
                     "Notification content format:",
                     "Open URL format:",
-                    "Automatic URL shortening length:",
                     "Automatically close after-upload window",
                 ],
             ),
@@ -2626,7 +2635,7 @@ mod tests {
             };
             assert!(fits, "{} is {value:?}", setting.path);
         }
-        assert_eq!(ADVANCED_SETTINGS.len(), 22);
+        assert_eq!(ADVANCED_SETTINGS.len(), 21);
         // `int.MinValue` to `int.MaxValue`, as `AdvancedEditor`'s `Number`.
         let numbers: Vec<_> = Pages { t: Target::Default }
             .advanced_page()
@@ -2638,7 +2647,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(numbers, [(i32::MIN as f64, i32::MAX as f64); 3]);
+        assert_eq!(numbers, [(i32::MIN as f64, i32::MAX as f64); 2]);
     }
 
     #[test]

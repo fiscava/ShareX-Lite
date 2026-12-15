@@ -48,7 +48,6 @@ enum LinkFormat {
     ForumImage,
     HtmlImage,
     WikiImage,
-    ShortenedUrl,
     ForumLinkedImage,
     HtmlLinkedImage,
     WikiLinkedImage,
@@ -58,12 +57,11 @@ enum LinkFormat {
 }
 
 impl LinkFormat {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 10] = [
         Self::Url,
         Self::ForumImage,
         Self::HtmlImage,
         Self::WikiImage,
-        Self::ShortenedUrl,
         Self::ForumLinkedImage,
         Self::HtmlLinkedImage,
         Self::WikiLinkedImage,
@@ -95,7 +93,6 @@ impl LinkFormat {
             Self::ForumImage => u::LinkFormatEnum_ForumImage,
             Self::HtmlImage => u::LinkFormatEnum_HTMLImage,
             Self::WikiImage => u::LinkFormatEnum_WikiImage,
-            Self::ShortenedUrl => u::LinkFormatEnum_ShortenedURL,
             Self::ForumLinkedImage => u::LinkFormatEnum_ForumLinkedImage,
             Self::HtmlLinkedImage => u::LinkFormatEnum_HTMLLinkedImage,
             Self::WikiLinkedImage => u::LinkFormatEnum_WikiLinkedImage,
@@ -135,7 +132,6 @@ impl UploadInfo<'_> {
         let path = self.task.file_path.as_deref();
         match format {
             LinkFormat::Url => self.url().to_string(),
-            LinkFormat::ShortenedUrl => self.task.shortened_url.clone().unwrap_or_default(),
             LinkFormat::ForumImage => self.parse(parser, p::FORUM_IMAGE),
             LinkFormat::HtmlImage => self.parse(parser, p::HTML_IMAGE),
             LinkFormat::WikiImage => self.parse(parser, p::WIKI_IMAGE),
@@ -746,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shortened_thumbnail_url_and_no_file() {
+    fn a_thumbnail_url_and_no_file() {
         let mut t = task("https://h/x.jpg");
         t.shortened_url = Some("https://s/1".into());
         t.thumbnail_url = Some("https://h/t.jpg".into());
@@ -760,7 +756,6 @@ mod tests {
                 "Full Image for Forums",
                 "Full Image as HTML",
                 "Full Image for Wiki",
-                "Shortened URL",
                 "Linked Thumbnail for Forums",
                 "Linked Thumbnail as HTML",
                 "Linked Thumbnail for Wiki",
@@ -769,9 +764,8 @@ mod tests {
                 "Local File path",
             ]
         );
-        assert_eq!(items[4].text, "https://s/1");
-        assert_eq!(items[6].text, "<a href=\"https://h/x.jpg\"><img src=\"https://h/t.jpg\"></a>");
-        assert_eq!(items[8].text, "https://h/t.jpg");
+        assert_eq!(items[5].text, "<a href=\"https://h/x.jpg\"><img src=\"https://h/t.jpg\"></a>");
+        assert_eq!(items[7].text, "https://h/t.jpg");
         // The deletion URL has no format of its own.
         assert!(items.iter().all(|f| f.text != "https://h/delete"));
     }

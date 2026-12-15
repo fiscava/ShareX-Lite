@@ -161,9 +161,12 @@ pub(crate) fn job_entries(current: Option<HotkeyType>, pick: impl Fn(HotkeyType,
     };
     let mut entries = vec![item(HotkeyType::None)];
     for category in [HotkeyCategory::Upload, HotkeyCategory::ScreenCapture, HotkeyCategory::ScreenRecord, HotkeyCategory::Tools, HotkeyCategory::Other] {
-        // A job this platform can't run (D164) is left out, unless the hotkey already has it.
+        // Only Lite-scope jobs are offered, unless the hotkey already holds a legacy job.
         let jobs: Vec<HotkeyType> =
             HotkeyType::ALL.iter().copied().filter(|j| j.category() == category && (crate::menus::job_offered(*j) || current == Some(*j))).collect();
+        if jobs.is_empty() {
+            continue;
+        }
         let item = item.clone();
         entries.push(FlyoutEntry::parent(category_name(category), "", move |_| jobs.iter().map(|j| item(*j)).collect()));
     }

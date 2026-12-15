@@ -143,7 +143,7 @@ impl Default for HotkeysConfig {
     }
 }
 
-/// `HotkeyManager.GetDefaultHotkeyList`.
+/// Bare-minimum Lite default hotkeys (SXLIP001): region capture, scrolling capture, and screen recording.
 pub fn default_hotkeys() -> Vec<HotkeySettings> {
     let ps = InputKey::PRINT_SCREEN;
     vec![
@@ -152,20 +152,35 @@ pub fn default_hotkeys() -> Vec<HotkeySettings> {
             InputKey::new(ps, true, false, false),
         ),
         HotkeySettings::new(
-            HotkeyType::PrintScreen,
-            InputKey::new(ps, false, false, false),
-        ),
-        HotkeySettings::new(
-            HotkeyType::ActiveWindow,
-            InputKey::new(ps, false, false, true),
+            HotkeyType::ScrollingCapture,
+            InputKey::NONE,
         ),
         HotkeySettings::new(
             HotkeyType::ScreenRecorder,
             InputKey::new(ps, false, true, false),
         ),
-        HotkeySettings::new(
-            HotkeyType::ScreenRecorderGIF,
-            InputKey::new(ps, true, true, false),
-        ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_hotkeys_match_lite_bare_minimum() {
+        let defaults = default_hotkeys();
+        let ps = InputKey::PRINT_SCREEN;
+        let summary: Vec<(HotkeyType, InputKey)> = defaults
+            .iter()
+            .map(|h| (h.task_settings.job, h.hotkey_info.hotkey))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (HotkeyType::RectangleRegion, InputKey::new(ps, true, false, false)),
+                (HotkeyType::ScrollingCapture, InputKey::NONE),
+                (HotkeyType::ScreenRecorder, InputKey::new(ps, false, true, false)),
+            ]
+        );
+    }
 }

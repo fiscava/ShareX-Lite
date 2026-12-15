@@ -221,23 +221,23 @@ pub fn resolve(goal: Goal, capture_extras: AfterCaptureTasks, upload_extras: Aft
     (capture, upload)
 }
 
-/// `CreateAfterCaptureOptions`: every after capture task but the two that open a menu or this window, and the goal
+/// `CreateAfterCaptureOptions`: every kept Lite after capture task except "Show After capture window" and the goal
 /// tasks, which are chosen through the goal. Checked as the task settings have them.
 pub fn capture_options(selected: AfterCaptureTasks) -> Vec<(AfterCaptureTasks, bool)> {
     AfterCaptureTasks::ALL
         .iter()
         .map(|(t, _)| *t)
-        .filter(|t| *t != AfterCaptureTasks::ShowQuickTaskMenu && *t != AfterCaptureTasks::ShowAfterCaptureWindow && !is_goal_task(*t))
+        .filter(|t| crate::menus::after_capture_task_offered(*t) && *t != AfterCaptureTasks::ShowAfterCaptureWindow && !is_goal_task(*t))
         .map(|t| (t, selected.contains(t)))
         .collect()
 }
 
-/// `CreateAfterUploadOptions`: every after upload task but "Copy URL to clipboard", which belongs to the Copy URL goal.
+/// `CreateAfterUploadOptions`: kept Lite after upload tasks except "Copy URL to clipboard", which belongs to the Copy URL goal.
 pub fn upload_options(selected: AfterUploadTasks) -> Vec<(AfterUploadTasks, bool)> {
     AfterUploadTasks::ALL
         .iter()
         .map(|(t, _)| *t)
-        .filter(|t| *t != AfterUploadTasks::CopyURLToClipboard)
+        .filter(|t| crate::menus::after_upload_task_offered(*t) && *t != AfterUploadTasks::CopyURLToClipboard)
         .map(|t| (t, selected.contains(t)))
         .collect()
 }
@@ -1152,20 +1152,12 @@ mod tests {
         assert_eq!(
             tasks,
             vec![
-                T::BeautifyImage,
-                T::AddImageEffects,
                 T::AnnotateImage,
-                T::OpenInPhotoEditor,
-                T::PinToScreen,
-                T::SendImageToPrinter,
                 T::SaveImageToFile,
                 T::SaveImageToFileWithDialog,
                 T::SaveThumbnailImageToFile,
                 T::PerformActions,
                 T::ShowInExplorer,
-                T::AnalyzeImage,
-                T::ScanQRCode,
-                T::DoOCR,
                 T::ShowBeforeUploadWindow,
                 T::DeleteFile,
             ]
@@ -1176,10 +1168,7 @@ mod tests {
             uploads,
             vec![
                 (AfterUploadTasks::ShowAfterUploadWindow, false),
-                (AfterUploadTasks::UseURLShortener, false),
-                (AfterUploadTasks::ShareURL, false),
                 (AfterUploadTasks::OpenURL, true),
-                (AfterUploadTasks::ShowQRCode, false),
             ]
         );
     }

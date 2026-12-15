@@ -15,7 +15,6 @@ use std::{
 /// (`<Project>/Localization/Strings.resx`).
 const CATALOGS: &[(&str, &str)] = &[
     ("helpers", "Strings of `ShareX.HelpersLib/Localization`"),
-    ("history", "Strings of `ShareX.HistoryLib/Localization`"),
     ("image_editor", "Strings of `ShareX.ImageEditor/Localization`"),
     ("image_effects", "Strings of `ShareX.ImageEffectsLib/Localization`"),
     ("main", "Strings of `ShareX/Localization`"),

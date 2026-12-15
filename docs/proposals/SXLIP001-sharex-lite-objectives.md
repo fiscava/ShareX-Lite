@@ -36,3 +36,7 @@ Everything not needed for the above, including uploaders other than S3 and img.f
 
 - Is OCR in scope?
 - Which platforms must Lite ship on first?
+
+## Hotkeys
+
+Start with the bare minimum hotkey configuration: region capture and scrolling capture only. No other default hotkeys.

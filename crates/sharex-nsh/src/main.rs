@@ -15,9 +15,9 @@ fn main() -> impl std::process::Termination {
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<sharex_nsh::App>()),
         platform::AppOptions {
-            title: "ShareX-Lite".to_owned(),
+            title: sharex_nsh::APP_TITLE.to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            app_id: "com.kovaforge.sharex-lite".to_owned(),
+            app_id: sharex_nsh::APP_ID.to_owned(),
             size: (960, 640),
             ..Default::default()
         },

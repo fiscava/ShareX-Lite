@@ -32,10 +32,14 @@ pub fn App() -> impl IntoElement {
 
 `window()` is `nsh_core::element::desktop::window`. The builder takes `.id`, `.kind`, `.parent`, `.modal`,
 `.title`, `.default_size(size(px(960.), px(640.)))`, `.restore_bounds`, `.content`, `.open`, `.on_open_change`.
-`WindowKind` is `nsh_core::desktop::WindowKind`: `Normal`, `Dialog`, `Panel`, `Popup`, `Overlay`. `Overlay` is
-transparent, lets the pointer through and never takes the focus, which is what the region capture overlay
-wants. A window opens with `desktop::open_window(window)` and is driven afterwards through
-`desktop::main_window()` (`show`, `hide`, `focus`, `close`, `set_bounds`, `on_bounds_change`).
+`WindowKind` is `nsh_core::desktop::WindowKind`: `Normal`, `Dialog`, `Panel`, `Popup`, `Overlay`. `Overlay`
+defaults to `WindowLevel::AboveDock`, `transparent: true`, `activate: false`, `focusable: false`, and
+`pointer_events: WindowPointerEvents::None` (click-through). That matches a recording region border or a
+non-activating capture toast (override `pointer_events: WindowPointerEvents::BoxNone` so toast buttons take
+clicks without activating the window). An interactive region capture overlay needs `WindowPointerEvents::Auto`
+and `focusable: true` so pointer drags and Escape/shortcuts work. A window opens with
+`desktop::open_window(window)` and is driven afterwards through `desktop::main_window()` (`show`, `hide`,
+`focus`, `close`, `set_bounds`, `on_bounds_change`).
 
 ## 3. Staying in the tray, and the tray itself
 
@@ -101,11 +105,13 @@ history database is read on a worker thread and handed to the UI as a signal val
 `crates/nsh-core/src/element/builder.rs` (`image`), `crates/nsh-core/src/element/asset.rs` (`ImageSrc`),
 `crates/nsh-core/src/image/loader.rs` (the loader).
 
-`image(src)` takes any `Into<SharedString>`. The loader resolves `file://`, an absolute path, `http(s)://`,
-`asset:/...` and `data:` URIs. A history entry's thumbnail is therefore `image(entry.file_path)` for a file
-on disk, and `image("data:image/png;base64,...")` for bytes in memory. `Image` takes `.fit(...)`,
-`.object_fit(...)` and a `.w_32().h_32()` style. A missing file shows nothing, so the unified timeline
-flags `file_missing` itself.
+`image(src)` takes an `ImageSrc` (built from any `Into<SharedString>` URI or directly from in-memory bytes).
+The loader resolves `file://`, an absolute path, `http(s)://`, `asset:/...`, and `data:` URIs. For in-memory
+pixel buffers (such as decoded thumbnails from `sharex-imaging` or rendered frames from `sharex-render`),
+`ImageSrc::rgba(width, height, pixels)` passes raw RGBA bytes directly with no base64 PNG encoding overhead.
+For inline icons from `sharex-icons`, `ImageSrc::svg_markup(markup)` works directly with `svg(...)` or
+`image(...)`. `Image` takes `.fit(...)`, `.object_fit(...)`, and a `.w_32().h_32()` style. A missing file shows
+nothing, so the unified timeline flags `file_missing` itself.
 
 ## 8. Clipboard, dialogs and notifications
 
@@ -149,13 +155,16 @@ native Rust program.
 
 ## Gaps and risks found while checking
 
-1. **No Wayland layer shell.** `nsh-platform-linux` has no `zwlr_layer_shell_v1` support, so a fullscreen
-   region overlay is an ordinary GTK window and can sit under panels and docks. The runtime library
-   `libgtk4-layer-shell.so.0` (1.3.0) is on this machine, but the development files are not, and there is
-   no passwordless sudo to install them. The workable route is a thin bridge behind `sharex-region` that
-   loads `libgtk4-layer-shell.so.0` at run time with `libloading` and a handful of `extern "C"`
-   declarations (`gtk_layer_init_for_window`, `gtk_layer_set_layer`, `gtk_layer_set_namespace`,
-   `gtk_layer_set_exclusive_zone`, `gtk_layer_set_keyboard_mode`). That keeps the rest of the app pure NSH.
+1. **No Wayland layer shell in NSH itself.** `nsh-platform-linux` has no `zwlr_layer_shell_v1` support, so a
+   fullscreen region overlay is an ordinary GTK window and can sit under panels and docks on Wayland
+   compositors (Hyprland, Sway, Niri, KDE). On this host, `gtk4-layer-shell-0` 1.3.0 is fully installed
+   (`/usr/lib/pkgconfig/gtk4-layer-shell-0.pc`, `/usr/include/gtk4-layer-shell/gtk4-layer-shell.h`, and
+   `/usr/lib/libgtk4-layer-shell.so.0`), and `nsh-platform-linux` publicly re-exports `pub use gtk4;`.
+   Behind `sharex-region`, we can either link against `gtk4-layer-shell-0` directly or `dlopen`
+   `libgtk4-layer-shell.so.0` at run time via `libloading` (`gtk_layer_init_for_window`,
+   `gtk_layer_set_layer`, `gtk_layer_set_namespace`, `gtk_layer_set_exclusive_zone`,
+   `gtk_layer_set_keyboard_mode`) so distros without the library still run cleanly while the rest of the app
+   stays pure NSH.
 2. **The quit mode is a desktop command, not an option.** `AppOptions` has no quit mode field, and the
    command is ignored by the Linux backend (the GTK app stays resident anyway). It matters on Windows and
    macOS, where the app must not quit when the last window closes.
@@ -163,6 +172,7 @@ native Rust program.
    where the system puts it.
 4. **Linux tests run on X11 only.** They need `xvfb-run -a` on a Wayland desktop without Xwayland, so the
    NSH crates' own tests are not part of our test run.
-5. **The upstream `main` is 728 commits ahead of `v0.9.0`** and has renamed some crates
-   (`nsh-platform-apple` sits beside `nsh-platform-macos`). The product pins the release tag, not `main`,
-   so the API stays the published 0.9.0 one.
+5. **The upstream `main` is 728 commits ahead of `v0.9.0` and currently does not compile** (type error in
+   `nsh-engine`) and has renamed some crates (`nsh-platform-apple` sits beside `nsh-platform-macos`). Pinning
+   our fork branch `kovaforge/sharex-lite` to tag `v0.9.0` keeps the API stable and compiling. Native GTK 4 /
+   Pango rendering on Wayland/Hyprland (including crisp text and inputs) is verified working on `v0.9.0`.

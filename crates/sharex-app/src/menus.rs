@@ -73,7 +73,6 @@ pub fn navigation(cx: &App) -> Vec<NavSection> {
     v.push(command(tr(m::MainMenuBuilder_HotkeySettings), i::KEYBOARD, |cx| crate::hotkey_settings::open(cx)));
     if uploader_settings {
         v.push(command(tr(m::MainMenuBuilder_DestinationSettings), i::DESTINATION_SETTINGS, |cx: &mut App| crate::destination_settings::open(cx)));
-        v.push(command(tr(m::MainMenuBuilder_CustomUploaderSettings), i::CUSTOM_UPLOADER_SETTINGS, |cx: &mut App| crate::custom_uploader_settings::open(cx)));
     }
     v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
     v.push(menu(tr(m::MainMenuBuilder_Debug), i::BUG, debug_menu));
@@ -393,12 +392,6 @@ fn tool_categories(cx: &App, _hide: bool) -> Vec<ToolCategory> {
                 image_viewer,
             ],
         ),
-        ToolCategory::new(
-            tr(m::MainMenuBuilder_ToolCategoryData),
-            vec![
-                ToolEntry { action: Rc::new(crate::remote_storage_browser::open), ..t!(MainMenuBuilder_RemoteStorageBrowser, i::REMOTE_STORAGE_BROWSER) },
-            ],
-        ),
     ]
 }
 
@@ -641,19 +634,15 @@ fn section_icon(kind: DestinationSectionKind) -> &'static str {
         DestinationSectionKind::Image => i::IMAGE,
         DestinationSectionKind::Text => i::FILE_TEXT,
         DestinationSectionKind::File => i::FILE_UPLOAD,
-        DestinationSectionKind::UrlShortener => i::SHORT_LINK,
-        DestinationSectionKind::UrlSharing => i::SHARE,
     }
 }
 
-/// Writes a picked destination back to the task settings (`UpdateUploaderMenuNames`' setters).
+/// Writes a picked destination back to the task settings.
 fn set_destination(kind: DestinationSectionKind, task: &mut TaskSettings, value: &str) {
     match kind {
         DestinationSectionKind::Image => task.image_destination = value.into(),
         DestinationSectionKind::Text => task.text_destination = value.into(),
         DestinationSectionKind::File => task.file_destination = value.into(),
-        DestinationSectionKind::UrlShortener => task.url_shortener_destination = value.into(),
-        DestinationSectionKind::UrlSharing => task.url_sharing_service_destination = value.into(),
     }
 }
 
@@ -687,20 +676,9 @@ fn debug_menu(cx: &App) -> Vec<FlyoutEntry> {
             crate::upload_jobs::upload_text(tr(m::MainForm_tsmiTestTextUpload_Click_Text_upload_test).to_owned(), task, false, cx);
         }));
         v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_TestFileUpload), i::UPLOAD, |cx| test_image_upload(true, cx)));
-        v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_TestUrlShortener), i::SHORT_LINK, |cx| {
-            let task = AppState::get(cx).default_task_settings();
-            crate::upload_jobs::shorten_url(WEBSITE.to_owned(), task, cx);
-        }));
-        v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_TestUrlSharing), i::SHARE, |cx| {
-            let task = AppState::get(cx).default_task_settings();
-            crate::upload_jobs::share_url(WEBSITE.to_owned(), task, cx);
-        }));
     }
     v
 }
-
-/// `Links.Website`.
-const WEBSITE: &str = "https://getsharex.com";
 
 /// `UploadManager.UploadImage(ShareXResources.Logo)`, or with `as_file` `UploadImage(Logo, ImageDestination.FileUploader,
 /// DefaultTaskSettings.FileDestination)`: the logo uploaded and nothing else (`AfterCaptureJob = UploadImageToHost`).
@@ -752,7 +730,6 @@ pub fn tray_menu(cx: &App) -> Vec<FlyoutEntry> {
     ));
     if uploader_settings {
         v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_DestinationSettings), i::DESTINATION_SETTINGS, |cx| crate::destination_settings::open(cx)));
-        v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_CustomUploaderSettings), i::CUSTOM_UPLOADER_SETTINGS, |cx| crate::custom_uploader_settings::open(cx)));
     }
     v.push(FlyoutEntry::Separator);
     v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
@@ -930,13 +907,7 @@ mod tests {
         //    Upload menus are hidden, Destination settings and Custom uploader settings stay in navigation and tray,
         //    both windows open, navigation keeps its four group separators, and `is_upload_allowed` refuses.
         crate::upload::with_disable_upload_policy_for_test(false, || {
-            let mut state = test_state(true);
-            state.uploaders.custom_uploaders_list.push(sharex_uploaders::CustomUploaderItem {
-                name: "Sample".into(),
-                destination_type: sharex_uploaders::custom::CustomUploaderDestinationType::ImageUploader,
-                request_url: "https://example.invalid/upload".into(),
-                ..Default::default()
-            });
+            let state = test_state(true);
             let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
             sharex_ui::launch::run_on(gpui::Application::with_platform(platform), move |cx| {
                 cx.set_global(state);
@@ -949,7 +920,6 @@ mod tests {
                 assert!(!nav_labels.contains(&tr(m::MainMenuBuilder_AfterUploadTasks)));
                 assert!(!nav_labels.contains(&tr(m::MainMenuBuilder_Destinations)));
                 assert!(nav_labels.contains(&tr(m::MainMenuBuilder_DestinationSettings)));
-                assert!(nav_labels.contains(&tr(m::MainMenuBuilder_CustomUploaderSettings)));
 
                 let sep_before: Vec<&str> = nav.iter().filter(|s| nav_separator_before(s)).map(|s| s.label).collect();
                 assert_eq!(
@@ -967,10 +937,8 @@ mod tests {
                 assert!(!tray.iter().any(|l| l == tr(m::MainMenuBuilder_AfterUploadTasks)));
                 assert!(!tray.iter().any(|l| l == tr(m::MainMenuBuilder_Destinations)));
                 assert!(tray.iter().any(|l| l == tr(m::MainMenuBuilder_DestinationSettings)));
-                assert!(tray.iter().any(|l| l == tr(m::MainMenuBuilder_CustomUploaderSettings)));
 
                 crate::destination_settings::open(cx);
-                crate::custom_uploader_settings::open(cx);
                 assert!(!crate::upload::is_upload_allowed(cx));
             });
 
@@ -979,14 +947,13 @@ mod tests {
                 titles.as_slice(),
                 &[
                     "ShareX - Destination settings",
-                    "ShareX - Custom uploader settings",
                     "ShareX",
                 ]
             );
         });
 
         // 2. System policy `SystemOptions.DisableUpload = true` (`config.disable_upload = false`):
-        //    Both settings items are hidden from navigation and tray, and `open` opens neither window.
+        //    Destination settings is hidden from navigation and tray, and `open` does not open it.
         crate::upload::with_disable_upload_policy_for_test(true, || {
             let state = test_state(false);
             let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
@@ -997,14 +964,11 @@ mod tests {
 
                 let nav_labels: Vec<&str> = navigation(cx).iter().map(|s| s.label).collect();
                 assert!(!nav_labels.contains(&tr(m::MainMenuBuilder_DestinationSettings)));
-                assert!(!nav_labels.contains(&tr(m::MainMenuBuilder_CustomUploaderSettings)));
 
                 let tray = tray_labels(tray_menu(cx));
                 assert!(!tray.iter().any(|l| l == tr(m::MainMenuBuilder_DestinationSettings)));
-                assert!(!tray.iter().any(|l| l == tr(m::MainMenuBuilder_CustomUploaderSettings)));
 
                 crate::destination_settings::open(cx);
-                crate::custom_uploader_settings::open(cx);
             });
 
             assert!(opened_titles.borrow().is_empty());

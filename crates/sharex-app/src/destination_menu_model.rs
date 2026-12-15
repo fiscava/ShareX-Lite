@@ -9,14 +9,12 @@ use sharex_core::destinations::{self, DestinationList};
 use sharex_core::settings::TaskSettings;
 use sharex_l10n::{main as m, tr, Key};
 
-/// One of the five destination categories of the Destinations menu, in menu order.
+/// One of the three destination categories of the Destinations menu, in menu order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestinationSectionKind {
     Image,
     Text,
     File,
-    UrlShortener,
-    UrlSharing,
 }
 
 /// A destination: the enum value as stored in the task settings, with its display label and radio state.
@@ -112,22 +110,6 @@ pub fn destinations_menu_model(task: &TaskSettings) -> DestinationsMenuModel {
                 None,
                 destinations::FILE_DESTINATIONS.describe(&task.file_destination),
             ),
-            section(
-                DestinationSectionKind::UrlShortener,
-                m::TaskSettingsForm_UpdateUploaderMenuNames_URL_shortener___0_,
-                &destinations::URL_SHORTENERS,
-                &task.url_shortener_destination,
-                None,
-                destinations::URL_SHORTENERS.describe(&task.url_shortener_destination),
-            ),
-            section(
-                DestinationSectionKind::UrlSharing,
-                m::TaskSettingsForm_UpdateUploaderMenuNames_URL_sharing_service___0_,
-                &destinations::URL_SHARING_SERVICES,
-                &task.url_sharing_service_destination,
-                None,
-                destinations::URL_SHARING_SERVICES.describe(&task.url_sharing_service_destination),
-            ),
         ],
         settings_item: tr(m::MainMenuBuilder_DestinationSettings).into(),
     }
@@ -192,12 +174,16 @@ mod tests {
     /// the exact English strings; no window or translation context is involved.
     #[test]
     fn headers_replace_the_placeholder_with_the_selected_destination() {
-        let model = destinations_menu_model(&TaskSettings::default());
-        assert_eq!(find_section(&model, DestinationSectionKind::Image).header, "Image uploader: Imgur");
-        assert_eq!(find_section(&model, DestinationSectionKind::Text).header, "Text uploader: Pastebin");
-        assert_eq!(find_section(&model, DestinationSectionKind::File).header, "File uploader: Dropbox");
-        assert_eq!(find_section(&model, DestinationSectionKind::UrlShortener).header, "URL shortener: bit.ly");
-        assert_eq!(find_section(&model, DestinationSectionKind::UrlSharing).header, "URL sharing service: Email");
+        let mut task = TaskSettings::default();
+        task.image_destination = "FileUploader".into();
+        task.image_file_destination = "ImgFish".into();
+        task.text_destination = "FileUploader".into();
+        task.text_file_destination = "AmazonS3".into();
+        task.file_destination = "AmazonS3".into();
+        let model = destinations_menu_model(&task);
+        assert_eq!(find_section(&model, DestinationSectionKind::Image).header, "Image uploader: img.fish");
+        assert_eq!(find_section(&model, DestinationSectionKind::Text).header, "Text uploader: Amazon S3");
+        assert_eq!(find_section(&model, DestinationSectionKind::File).header, "File uploader: Amazon S3");
         for s in &model.sections {
             assert!(!s.header.contains("{0}"), "placeholder left in {}", s.header);
             assert!(s.header.contains(s.accent.as_str()), "header does not show the accent {}", s.accent);
@@ -206,7 +192,13 @@ mod tests {
 
     #[test]
     fn exactly_one_selected_item_per_category() {
-        let model = destinations_menu_model(&TaskSettings::default());
+        let mut task = TaskSettings::default();
+        task.image_destination = "FileUploader".into();
+        task.image_file_destination = "ImgFish".into();
+        task.text_destination = "FileUploader".into();
+        task.text_file_destination = "AmazonS3".into();
+        task.file_destination = "AmazonS3".into();
+        let model = destinations_menu_model(&task);
         for s in &model.sections {
             assert_eq!(selected_values(&s.items).len(), 1, "{:?} has one selected destination", s.kind);
             for item in &s.items {
@@ -220,25 +212,27 @@ mod tests {
     #[test]
     fn selection_follows_the_passed_destination() {
         let mut task = TaskSettings::default();
-        task.image_destination = "Flickr".into();
-        task.text_destination = "Gist".into();
-        task.url_shortener_destination = "TINYURL".into();
+        task.image_destination = "FileUploader".into();
+        task.image_file_destination = "AmazonS3".into();
+        task.text_destination = "FileUploader".into();
+        task.text_file_destination = "ImgFish".into();
+        task.file_destination = "ImgFish".into();
         let model = destinations_menu_model(&task);
 
         let image = find_section(&model, DestinationSectionKind::Image);
-        assert_eq!(image.header, "Image uploader: Flickr");
-        assert_eq!(image.accent, "Flickr");
-        assert_eq!(selected_values(&image.items), vec!["Flickr"]);
+        assert_eq!(image.header, "Image uploader: Amazon S3");
+        assert_eq!(image.accent, "Amazon S3");
+        assert_eq!(selected_values(&image.items), vec!["FileUploader"]);
 
         let text = find_section(&model, DestinationSectionKind::Text);
-        assert_eq!(text.header, "Text uploader: GitHub Gist");
-        assert_eq!(text.accent, "GitHub Gist");
-        assert_eq!(selected_values(&text.items), vec!["Gist"]);
+        assert_eq!(text.header, "Text uploader: img.fish");
+        assert_eq!(text.accent, "img.fish");
+        assert_eq!(selected_values(&text.items), vec!["FileUploader"]);
 
-        let shortener = find_section(&model, DestinationSectionKind::UrlShortener);
-        assert_eq!(shortener.header, "URL shortener: tinyurl.com");
-        assert_eq!(shortener.accent, "tinyurl.com");
-        assert_eq!(selected_values(&shortener.items), vec!["TINYURL"]);
+        let file = find_section(&model, DestinationSectionKind::File);
+        assert_eq!(file.header, "File uploader: img.fish");
+        assert_eq!(file.accent, "img.fish");
+        assert_eq!(selected_values(&file.items), vec!["ImgFish"]);
     }
 
     #[test]
@@ -246,10 +240,10 @@ mod tests {
         let mut task = TaskSettings::default();
         task.image_destination = "FileUploader".into();
         task.image_file_destination = "AmazonS3".into();
-        task.text_file_destination = "FTP".into();
+        task.text_destination = "FileUploader".into();
+        task.text_file_destination = "ImgFish".into();
         let model = destinations_menu_model(&task);
 
-        // With "File uploader" selected, the header shows the file destination's label.
         let image = find_section(&model, DestinationSectionKind::Image);
         assert_eq!(image.header, "Image uploader: Amazon S3");
         assert_eq!(image.accent, "Amazon S3");
@@ -259,13 +253,11 @@ mod tests {
         assert_eq!(selected_values(&file_uploader.children), vec!["AmazonS3"]);
         assert_eq!(file_uploader.children.iter().find(|c| c.value == "AmazonS3").unwrap().label, "Amazon S3");
 
-        // The text section's "File uploader" is unselected (Pastebin is) but still carries the children,
-        // with the task's text file destination marked.
         let text = find_section(&model, DestinationSectionKind::Text);
-        assert_eq!(text.header, "Text uploader: Pastebin");
+        assert_eq!(text.header, "Text uploader: img.fish");
         let text_file_uploader = text.items.iter().find(|i| i.value == "FileUploader").unwrap();
-        assert!(!text_file_uploader.selected);
-        assert_eq!(selected_values(&text_file_uploader.children), vec!["FTP"]);
+        assert!(text_file_uploader.selected);
+        assert_eq!(selected_values(&text_file_uploader.children), vec!["ImgFish"]);
     }
 
     #[test]
@@ -281,8 +273,6 @@ mod tests {
             (DestinationSectionKind::Image, &destinations::IMAGE_DESTINATIONS),
             (DestinationSectionKind::Text, &destinations::TEXT_DESTINATIONS),
             (DestinationSectionKind::File, &destinations::FILE_DESTINATIONS),
-            (DestinationSectionKind::UrlShortener, &destinations::URL_SHORTENERS),
-            (DestinationSectionKind::UrlSharing, &destinations::URL_SHARING_SERVICES),
         ];
         for (kind, list) in lists {
             let s = find_section(&model, kind);
@@ -292,8 +282,6 @@ mod tests {
                 assert_eq!(s.items.iter().find(|i| i.value == name).unwrap().label, list.describe(name), "{kind:?} labels {name}");
             }
         }
-        // The file destinations also appear exactly once as the children of "File uploader" in the image
-        // and text sections.
         for kind in [DestinationSectionKind::Image, DestinationSectionKind::Text] {
             let file_uploader = find_section(&model, kind).items.iter().find(|i| i.value == "FileUploader").unwrap();
             assert_eq!(file_uploader.children.len(), destinations::FILE_DESTINATIONS.values.len(), "{kind:?}'s File uploader lists every file destination");

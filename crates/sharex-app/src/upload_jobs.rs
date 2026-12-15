@@ -15,11 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The `TaskJob` of each upload entry point, as the legacy constructors set them: `CreateFileUploaderTask`,
-/// `CreateTextUploaderTask`, `CreateURLShortenerTask`. Named so a test can pin them — the delete rules depend
+/// `CreateTextUploaderTask`. Named so a test can pin them - the delete rules depend
 /// on which job an upload is (issue #135 keeps `FileUpload`'s files).
 const FILE_UPLOAD_JOB: TaskJob = TaskJob::FileUpload;
 const TEXT_UPLOAD_JOB: TaskJob = TaskJob::TextUpload;
-const SHORTEN_URL_JOB: TaskJob = TaskJob::ShortenURL;
 
 /// `TaskHelpers.FindDataType`: images and text by the task's extension lists, everything else is a file.
 pub fn find_data_type(path: &Path, task: &TaskSettings) -> DataKind {
@@ -402,14 +401,6 @@ pub fn process_text_upload(text: String, task: TaskSettings, cx: &mut App) {
         download_and_upload_file(url.to_string(), task, cx);
         return;
     }
-    if is_url(url) && upload.clipboard_upload_shorten_url {
-        shorten_url(url.to_string(), task, cx);
-        return;
-    }
-    if is_url(url) && upload.clipboard_upload_share_url {
-        share_url(url.to_string(), task, cx);
-        return;
-    }
     let _ = upload.clipboard_upload_auto_index_folder;
     upload_text(text, task, true, cx);
 }
@@ -770,28 +761,6 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `WorkerTask.CreateURLShortenerTask`.
-pub fn shorten_url(url: String, task: TaskSettings, cx: &mut App) {
-    if url.is_empty() {
-        return;
-    }
-    let destinations = crate::upload::destinations(&task);
-    let name = sharex_l10n::tr(sharex_l10n::main::UploadTask_CreateURLShortenerTask_Shorten_URL___0__).replace("{0}", &sharex_uploaders::shortener_name(&destinations));
-    let id = add_task(name, None, DataKind::File, None, cx);
-    crate::upload::start(id, Payload::ShortenUrl(url), SHORTEN_URL_JOB, task, None, TaskMetadata::default(), cx);
-}
-
-/// `WorkerTask.CreateShareURLTask`.
-pub fn share_url(url: String, task: TaskSettings, cx: &mut App) {
-    if url.is_empty() {
-        return;
-    }
-    let service = sharex_uploaders::sharing_service_name(&task.url_sharing_service_destination);
-    let name = sharex_l10n::tr(sharex_l10n::main::UploadTask_CreateShareURLTask_Share_URL___0__).replace("{0}", &service);
-    let id = add_task(name, None, DataKind::File, None, cx);
-    crate::upload::start(id, Payload::ShareUrl(url), TaskJob::ShareURL, task, None, TaskMetadata::default(), cx);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -921,7 +890,6 @@ mod tests {
         // `FileUpload`'s files are the user's own and are kept (issue #135).
         assert_eq!(FILE_UPLOAD_JOB, TaskJob::FileUpload);
         assert_eq!(TEXT_UPLOAD_JOB, TaskJob::TextUpload);
-        assert_eq!(SHORTEN_URL_JOB, TaskJob::ShortenURL);
     }
 
     fn dummy_batch(tag: &str, count: usize, dest: &str) -> QueuedMultiUpload {

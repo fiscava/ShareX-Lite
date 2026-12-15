@@ -8,7 +8,7 @@ use sharex_ui::fonts::TextFont as _;
 use crate::image_preview::{image_preview, PreviewImage};
 use crate::state::AppState;
 use gpui::component::Sizable as _;
-use gpui::component::input::{InputEvent, InputState, Position, RopeExt, Textarea, TextareaState};
+use gpui::component::input::{InputEvent, InputState, Position, Textarea, TextareaState};
 use gpui::{
     div, prelude::FluentBuilder, px, AnyElement, App, AppContext, Context, Entity, FocusHandle, FontWeight, Global,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString, StatefulInteractiveElement,
@@ -23,8 +23,7 @@ use sharex_ui::fields::{input, watermark};
 use sharex_ui::form::check_box;
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::{accent_gradient, content_text, hsla, icon, Theme};
-use sharex_uploaders::config::YouTubeVideoPrivacy;
-use sharex_uploaders::{EmailPromptResult, InstancePickerOption, InstancePickerPrompt, Interaction, YouTubeVideoOptions};
+use sharex_uploaders::{InstancePickerOption, InstancePickerPrompt, Interaction};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
@@ -32,7 +31,6 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    ShortenUrl,
     UploadUrl,
     Text,
     Clipboard,
@@ -71,11 +69,6 @@ type TextAnswer = Box<dyn FnOnce(Option<String>, &mut App)>;
 struct ClipboardWindow(Option<WindowHandle<UploadDialog>>);
 impl Global for ClipboardWindow {}
 
-/// `UploadManager.ShowShortenURLDialog`: the URL to shorten, filled in from the clipboard when it holds one.
-pub fn show_shorten_url(task: TaskSettings, cx: &mut App) {
-    open(Kind::ShortenUrl, task, false, None, cx);
-}
-
 /// `UploadManager.UploadURL`: a URL to download and upload, filled in from the clipboard when it holds one.
 pub fn show_url_upload(task: TaskSettings, cx: &mut App) {
     open(Kind::UploadUrl, task, false, None, cx);
@@ -97,7 +90,6 @@ pub fn ask_upload_text(content: String, done: impl FnOnce(Option<String>, &mut A
 pub fn show_for_job(job: sharex_core::HotkeyType, task: TaskSettings, done: crate::jobs::JobDone, cx: &mut App) {
     use sharex_core::HotkeyType as H;
     let kind = match job {
-        H::ShortenURL => Kind::ShortenUrl,
         H::UploadURL => Kind::UploadUrl,
         H::UploadText => Kind::Text,
         _ => return,
@@ -123,8 +115,6 @@ pub fn clipboard_upload_main_window(task: TaskSettings, cx: &mut App) {
 /// What the Shorten URL, URL upload and Text upload dialogs run when their action button is used.
 #[derive(Debug, PartialEq, Eq)]
 enum Submission {
-    /// `UploadManager.ShortenURL`.
-    Shorten(String),
     /// `UploadManager.DownloadAndUploadFile`.
     DownloadAndUpload(String),
     /// `UploadManager.UploadText(content, taskSettings)`.
@@ -152,7 +142,6 @@ fn url_shows_validation(input: &str) -> bool {
 /// the dialog skips `TextCustom` (`UploadText(content, taskSettings)` leaves `allowCustomText` false).
 fn submission(kind: Kind, input: &str) -> Option<Submission> {
     match kind {
-        Kind::ShortenUrl => url_is_submittable(input).then(|| Submission::Shorten(input.trim().to_string())),
         Kind::UploadUrl => url_is_submittable(input).then(|| Submission::DownloadAndUpload(input.trim().to_string())),
         Kind::Text => (!input.is_empty()).then(|| Submission::UploadText(input.to_string())),
         Kind::Clipboard => None,
@@ -161,7 +150,6 @@ fn submission(kind: Kind, input: &str) -> Option<Submission> {
 
 fn run_submission(s: Submission, task: TaskSettings, cx: &mut App) {
     match s {
-        Submission::Shorten(url) => crate::upload_jobs::shorten_url(url, task, cx),
         Submission::DownloadAndUpload(url) => crate::upload_jobs::download_and_upload_file(url, task, cx),
         Submission::UploadText(text) => crate::upload_jobs::upload_text(text, task, false, cx),
     }
@@ -169,7 +157,6 @@ fn run_submission(s: Submission, task: TaskSettings, cx: &mut App) {
 
 fn title(kind: Kind) -> String {
     match kind {
-        Kind::ShortenUrl => tr(m::ShortenURLWindow_Title).to_string(),
         Kind::UploadUrl => tr(m::URLUploadWindow_Title).to_string(),
         Kind::Text => tr(u::TextUploadWindow_ShareX_Text_upload).to_string(),
         Kind::Clipboard => format!("ShareX - {}", tr(m::ClipboardUploadWindow_ClipboardUpload)),
@@ -218,7 +205,6 @@ fn open_asking(kind: Kind, task: TaskSettings, show_dont_show_again: bool, done:
     };
     // Width, initial height and whether the window can be resized (`SizeToContent="Height"` for the URL windows).
     let (width, height, resizable) = match kind {
-        Kind::ShortenUrl => (620.0, 231.0, false),
         Kind::UploadUrl => (620.0, 237.0, false),
         Kind::Text => (680.0, 560.0, true),
         Kind::Clipboard => (620.0, 500.0, true),
@@ -266,7 +252,7 @@ impl UploadDialog {
         let mut text = None;
         let mut clipboard = ClipboardContent::Empty;
         match kind {
-            Kind::ShortenUrl | Kind::UploadUrl => {
+            Kind::UploadUrl => {
                 // `URLHelpers.IsValidURL` decides whether the clipboard text is taken.
                 let initial = initial_url(clipboard_text().as_deref());
                 let state = cx.new(|cx| InputState::new(window, cx).default_value(initial.clone().unwrap_or_default()));
@@ -339,7 +325,7 @@ impl UploadDialog {
 
     fn can_submit(&self, cx: &App) -> bool {
         match self.kind {
-            Kind::ShortenUrl | Kind::UploadUrl => url_is_submittable(&self.url_value(cx)),
+            Kind::UploadUrl => url_is_submittable(&self.url_value(cx)),
             Kind::Text => true,
             Kind::Clipboard => !matches!(self.clipboard, ClipboardContent::Empty),
         }
@@ -352,7 +338,7 @@ impl UploadDialog {
         }
         let task = self.task.clone();
         match self.kind {
-            Kind::ShortenUrl | Kind::UploadUrl => {
+            Kind::UploadUrl => {
                 if let Some(sub) = submission(self.kind, &self.url_value(cx)) {
                     cx.defer(move |cx| run_submission(sub, task, cx));
                 }
@@ -378,7 +364,6 @@ impl UploadDialog {
     fn header(&self, p: &Palette, cx: &App) -> impl IntoElement {
         let line_height = Theme::get(cx).line_height;
         let (icon_key, heading, subtitle): (&str, &str, Option<SharedString>) = match self.kind {
-            Kind::ShortenUrl => (i::SHORT_LINK, tr(m::ShortenURLWindow_Heading), None),
             Kind::UploadUrl => (i::LINK, tr(m::URLUploadWindow_Heading), Some(tr(m::URLUploadWindow_Prompt).into())),
             Kind::Text => (i::FILE_TEXT, tr(u::TextUploadWindow_Text_upload), Some(tr(u::TextUploadWindow_Enter_or_paste_the_text_you_want_to_upload).into())),
             Kind::Clipboard => (i::CLIPBOARD, tr(m::ClipboardUploadWindow_ClipboardUpload), Some(self.clipboard_summary(cx).into())),
@@ -422,11 +407,7 @@ impl UploadDialog {
         let Some(state) = &self.url else { return div().into_any_element() };
         let value = self.url_value(cx);
         let invalid = url_shows_validation(&value);
-        let (label, validation, placeholder) = if self.kind == Kind::ShortenUrl {
-            (tr(m::ShortenURLWindow_URL), tr(m::ShortenURLWindow_Validation), "https://example.com/long-url")
-        } else {
-            (tr(m::URLUploadWindow_URL), tr(m::URLUploadWindow_Validation), "https://example.com/file")
-        };
+        let (label, validation, placeholder) = (tr(m::URLUploadWindow_URL), tr(m::URLUploadWindow_Validation), "https://example.com/file");
         let hover = hsla(p.control_background_hover);
         let line_height = Theme::get(cx).line_height;
         // `Border.input-card` (padding 12, border 1) around a `StackPanel Spacing="6"`: the label, the 32px text box and
@@ -543,7 +524,6 @@ impl UploadDialog {
 
     fn footer(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (cancel, action, min_width) = match self.kind {
-            Kind::ShortenUrl => (tr(m::ShortenURLWindow_Cancel), tr(m::ShortenURLWindow_Shorten), 96.0),
             Kind::UploadUrl => (tr(m::URLUploadWindow_Cancel), tr(m::URLUploadWindow_Upload), 96.0),
             Kind::Text => (tr(u::TextUploadWindow_Cancel), tr(u::TextUploadWindow_Upload), 96.0),
             Kind::Clipboard => (tr(m::ClipboardUploadWindow_Cancel), tr(m::ClipboardUploadWindow_Upload), 92.0),
@@ -687,19 +667,6 @@ fn star_auto_rows(auto: f32, spacing: f32, available: f32, scale: f32) -> (f32, 
     ((sizes[0] / s) as f32, ((origin - sizes[0]) / s) as f32)
 }
 
-/// The line pitch of the Email message and YouTube description boxes: Inter 13's own line spacing, which Avalonia
-/// keeps unrounded in a multi-line `TextBox` (15.73, where the textarea's default would be taller and push the text
-/// down).
-fn multi_line_height() -> f32 {
-    13.0 * sharex_ui::fonts::INTER_LINE_HEIGHT
-}
-
-/// A `TextBlock.field-label`: secondary text in the window's SemiBold, 5 above its field, its line rounded up as
-/// Avalonia rounds a `TextBlock` (18 at 100%).
-fn field_label(text: &'static str, p: &Palette) -> gpui::Div {
-    div().flex_none().h(px(sharex_ui::form::text_block_line_scaled(13.0))).text_color(hsla(p.text_secondary)).child(text)
-}
-
 /// `Button.compact`: at least `min_width` wide, padding 14,5, 40px tall like ShareX's buttons; the primary one is
 /// filled with the accent.
 fn dialog_button(id: &'static str, label: &'static str, min_width: f32, primary: bool, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
@@ -724,11 +691,11 @@ impl Render for UploadDialog {
         let theme = Theme::get(cx);
         let (p, font_family, line_height) = (theme.palette.clone(), theme.font_family, theme.line_height);
         let body = match self.kind {
-            Kind::ShortenUrl | Kind::UploadUrl => self.url_card(&p, cx),
+            Kind::UploadUrl => self.url_card(&p, cx),
             Kind::Text => self.text_card(false, &p, cx),
             Kind::Clipboard => self.clipboard_card(&p, window, cx),
         };
-        let fits_content = matches!(self.kind, Kind::ShortenUrl | Kind::UploadUrl);
+        let fits_content = self.kind == Kind::UploadUrl;
         let content = div()
             .relative()
             .flex()
@@ -802,26 +769,10 @@ enum PromptRequest {
         text: String,
         reply: SyncSender<PromptOutcome<()>>,
     },
-    Email {
-        to_email: String,
-        subject: String,
-        body: String,
-        reply: SyncSender<PromptOutcome<Option<EmailPromptResult>>>,
-    },
     PickInstance {
         prompt: InstancePickerPrompt,
         reply: SyncSender<PromptOutcome<Option<String>>>,
     },
-    YouTube {
-        options: YouTubeVideoOptions,
-        reply: SyncSender<PromptOutcome<Option<YouTubeVideoOptions>>>,
-    },
-}
-
-/// The visibility list of `YouTubeVideoOptionsWindow` (`GetLocalizedEnumDescriptions<YouTubeVideoPrivacy>`), in the
-/// enum's order.
-fn youtube_visibility_names() -> Vec<SharedString> {
-    YouTubeVideoPrivacy::ALL.iter().map(|v| SharedString::from(sharex_l10n::enum_description("YouTubeVideoPrivacy", v.name(), v.name()))).collect()
 }
 
 /// `InputBoxWindow`'s `Width` and `Height`.
@@ -831,21 +782,13 @@ const INPUT_BOX_MIN_WIDTH: f32 = 384.0;
 /// `InputBoxWindow`'s `MaxWidth`.
 const INPUT_BOX_MAX_WIDTH: f32 = 1000.0;
 
-/// `EmailWindow`'s `Width` and `Height`, then `MinWidth` and `MinHeight`.
-const EMAIL_SIZE: (f32, f32) = (620.0, 480.0);
-const EMAIL_MIN_SIZE: (f32, f32) = (480.0, 360.0);
-/// `YouTubeVideoOptionsWindow`'s `Width` and `Height`, then `MinWidth` and `MinHeight`.
-const YOUTUBE_SIZE: (f32, f32) = (600.0, 460.0);
-const YOUTUBE_MIN_SIZE: (f32, f32) = (500.0, 380.0);
 /// `OutputBoxWindow`'s `Width` and `Height`, then `MinWidth` and `MinHeight`.
 const OUTPUT_BOX_SIZE: (f32, f32) = (900.0, 650.0);
 const OUTPUT_BOX_MIN_SIZE: (f32, f32) = (520.0, 360.0);
-/// The `Margin` and `RowSpacing` of the grid of `EmailWindow`, `YouTubeVideoOptionsWindow` and `InputBoxWindow`.
+/// The `Margin` and `RowSpacing` of the grid of `InputBoxWindow`.
 const CARD_GRID: (f32, f32) = (16.0, 12.0);
 /// The `Margin` and `RowSpacing` of `OutputBoxWindow`'s grid.
 const OUTPUT_GRID: (f32, f32) = (12.0, 10.0);
-/// ShareX's `TextBox` and `ComboBox` styles' `MinHeight`.
-const TEXT_BOX_HEIGHT: f32 = 40.0;
 
 /// Formats the window title for `InputBoxWindow` (`ShareX - {0}`), using `"Input"` when empty.
 fn input_box_display_title(title: &str) -> &str {
@@ -1140,24 +1083,6 @@ impl Interaction for AppInteraction {
         }
     }
 
-    fn email_dialog(&self, to_email: &str, subject: &str, body: &str) -> Option<EmailPromptResult> {
-        let sender = self.sender.as_ref()?;
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::Email {
-            to_email: to_email.to_string(),
-            subject: subject.to_string(),
-            body: body.to_string(),
-            reply: reply_tx,
-        };
-        if sender.try_send(req).is_err() {
-            return None;
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => None,
-        }
-    }
-
     /// The per-upload picker (R008 §3.3). Unlike the other prompts there is no fallback: when no window can be
     /// shown, the upload is never silently redirected to another instance.
     fn pick_instance(&self, prompt: &InstancePickerPrompt) -> Option<String> {
@@ -1178,23 +1103,6 @@ impl Interaction for AppInteraction {
             Ok(PromptOutcome::Unavailable) | Err(_) => None,
         }
     }
-
-    /// `YouTubeVideoOptionsWindowIntegration.Show`: `None` when cancelled or closed. Where no window can be shown the
-    /// options go as they are.
-    fn youtube_video_options(&self, options: &YouTubeVideoOptions) -> Option<YouTubeVideoOptions> {
-        let Some(sender) = &self.sender else {
-            return Some(options.clone());
-        };
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let req = PromptRequest::YouTube { options: options.clone(), reply: reply_tx };
-        if sender.try_send(req).is_err() {
-            return Some(options.clone());
-        }
-        match reply_rx.recv() {
-            Ok(PromptOutcome::Resolved(value)) => value,
-            Ok(PromptOutcome::Unavailable) | Err(_) => Some(options.clone()),
-        }
-    }
 }
 
 type ReplySlot<T> = Arc<Mutex<Option<SyncSender<PromptOutcome<T>>>>>;
@@ -1208,8 +1116,6 @@ fn send_reply<T>(slot: &ReplySlot<T>, outcome: PromptOutcome<T>) {
 enum PromptReply {
     Value(ReplySlot<Option<String>>),
     Ack(ReplySlot<()>),
-    Email(ReplySlot<Option<EmailPromptResult>>),
-    YouTube(ReplySlot<Option<YouTubeVideoOptions>>),
 }
 
 impl PromptReply {
@@ -1225,24 +1131,10 @@ impl PromptReply {
         }
     }
 
-    fn resolve_email(&self, value: Option<EmailPromptResult>) {
-        if let Self::Email(slot) = self {
-            send_reply(slot, PromptOutcome::Resolved(value));
-        }
-    }
-
-    fn resolve_youtube(&self, value: Option<YouTubeVideoOptions>) {
-        if let Self::YouTube(slot) = self {
-            send_reply(slot, PromptOutcome::Resolved(value));
-        }
-    }
-
     fn send_unavailable(&self) {
         match self {
             Self::Value(slot) => send_reply(slot, PromptOutcome::Unavailable),
             Self::Ack(slot) => send_reply(slot, PromptOutcome::Unavailable),
-            Self::Email(slot) => send_reply(slot, PromptOutcome::Unavailable),
-            Self::YouTube(slot) => send_reply(slot, PromptOutcome::Unavailable),
         }
     }
 
@@ -1250,8 +1142,6 @@ impl PromptReply {
         match self {
             Self::Value(slot) => Self::Value(slot.clone()),
             Self::Ack(slot) => Self::Ack(slot.clone()),
-            Self::Email(slot) => Self::Email(slot.clone()),
-            Self::YouTube(slot) => Self::YouTube(slot.clone()),
         }
     }
 }
@@ -1260,9 +1150,7 @@ enum PromptBody {
     InputBox { state: InputPromptState, input: Entity<InputState> },
     Select(SelectPromptState),
     OutputBox { title: String, text: String, textarea: Entity<TextareaState> },
-    Email { to_email: Entity<InputState>, subject: Entity<InputState>, message: Entity<TextareaState> },
     PickInstance(InstancePickerPromptState),
-    YouTube { title: Entity<InputState>, description: Entity<TextareaState>, visibility: usize, visibility_open: bool },
 }
 
 struct PromptDialog {
@@ -1282,9 +1170,6 @@ impl Drop for PromptDialog {
                 // `ParserSelectWindowIntegration` returns `SelectedText` however the window closes.
                 PromptBody::Select(select) => self.reply.resolve_value(select.closed_value()),
                 PromptBody::OutputBox { .. } => self.reply.resolve_ack(),
-                PromptBody::Email { .. } => self.reply.resolve_email(None),
-                // `SubmittedResult` stays null unless OK was pressed.
-                PromptBody::YouTube { .. } => self.reply.resolve_youtube(None),
             }
         } else {
             self.reply.send_unavailable();
@@ -1309,15 +1194,6 @@ fn open_prompt(req: PromptRequest, cx: &mut App) {
         PromptRequest::OutputBox { title, reply, .. } => {
             let ((w, h), (min_w, min_h)) = (OUTPUT_BOX_SIZE, OUTPUT_BOX_MIN_SIZE);
             (output_box_window_title(title), w, h, min_w, min_h, true, PromptReply::Ack(Arc::new(Mutex::new(Some(reply.clone())))))
-        }
-        PromptRequest::Email { reply, .. } => {
-            let ((w, h), (min_w, min_h)) = (EMAIL_SIZE, EMAIL_MIN_SIZE);
-            (tr(u::EmailWindow_ShareX_Send_email).to_string(), w, h, min_w, min_h, true, PromptReply::Email(Arc::new(Mutex::new(Some(reply.clone())))))
-        }
-        PromptRequest::YouTube { reply, .. } => {
-            // `YouTubeVideoOptionsWindow.axaml`: 600 x 460, at least 500 x 380, resizable.
-            let ((w, h), (min_w, min_h)) = (YOUTUBE_SIZE, YOUTUBE_MIN_SIZE);
-            (tr(u::YouTubeVideoOptionsWindow_ShareX_YouTube_video_options).to_string(), w, h, min_w, min_h, true, PromptReply::YouTube(Arc::new(Mutex::new(Some(reply.clone())))))
         }
         PromptRequest::PickInstance { prompt, reply } => {
             // The picker shows the file, the route and the reason above the Select-style option list.
@@ -1428,60 +1304,6 @@ impl PromptDialog {
                 });
                 PromptBody::OutputBox { title, text, textarea }
             }
-            PromptRequest::Email { to_email, subject, body, .. } => {
-                let to_state = cx.new(|cx| InputState::new(window, cx).default_value(to_email));
-                let subject_state = cx.new(|cx| InputState::new(window, cx).default_value(subject));
-                let message_state = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(true).default_value(body)));
-                subs.push(cx.subscribe_in(&to_state, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { .. } => this.submit(window, cx),
-                    _ => {}
-                }));
-                subs.push(cx.subscribe_in(&subject_state, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { .. } => this.submit(window, cx),
-                    _ => {}
-                }));
-                subs.push(cx.subscribe(&message_state, |_: &mut Self, _, e: &InputEvent, cx| {
-                    if matches!(e, InputEvent::Change) {
-                        cx.notify();
-                    }
-                }));
-                // `EmailWindow.OnOpened` focuses `MessageTextBox` with the caret after its text.
-                let m = message_state.clone();
-                window.on_next_frame(move |window, cx| {
-                    m.update(cx, |s, cx| {
-                        s.focus(window, cx);
-                        let end = s.text().offset_to_position(s.text().len());
-                        s.set_cursor_position(end, window, cx);
-                    });
-                });
-                PromptBody::Email { to_email: to_state, subject: subject_state, message: message_state }
-            }
-            PromptRequest::YouTube { options, .. } => {
-                let title = cx.new(|cx| InputState::new(window, cx).default_value(options.title));
-                let description = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).soft_wrap(true).default_value(options.description)));
-                subs.push(cx.subscribe_in(&title, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => cx.notify(),
-                    // OK is the default button (`IsDefault="True"`).
-                    InputEvent::PressEnter { .. } => this.submit(window, cx),
-                    _ => {}
-                }));
-                subs.push(cx.subscribe(&description, |_: &mut Self, _, e: &InputEvent, cx| {
-                    if matches!(e, InputEvent::Change) {
-                        cx.notify();
-                    }
-                }));
-                // `OnOpened`: `TitleTextBox.Focus()` and `SelectAll()`.
-                let t = title.clone();
-                window.on_next_frame(move |window, cx| {
-                    t.update(cx, |s, cx| {
-                        s.focus(window, cx);
-                        s.select_all(window, cx);
-                    });
-                });
-                PromptBody::YouTube { title, description, visibility: options.visibility.index(), visibility_open: false }
-            }
         };
         Self { body, reply, opened, focus, _subs: subs }
     }
@@ -1502,28 +1324,6 @@ impl PromptDialog {
             PromptBody::OutputBox { .. } => {
                 self.reply.resolve_ack();
             }
-            PromptBody::Email { to_email, subject, message } => {
-                let to = to_email.read(cx).value().to_string();
-                let subj = subject.read(cx).value().to_string();
-                let body = message.read(cx).value().to_string();
-                if AppState::get(cx).uploaders.email_remember_last_to {
-                    AppState::get_mut(cx).uploaders.email_last_to = to.clone();
-                }
-                self.reply.resolve_email(Some(EmailPromptResult {
-                    to_email: to,
-                    subject: subj,
-                    body,
-                }));
-            }
-            PromptBody::YouTube { title, description, visibility, .. } => {
-                // `OnConfirmClick`: an index outside the enum is Private.
-                let visibility = YouTubeVideoPrivacy::ALL.get(*visibility).copied().unwrap_or(YouTubeVideoPrivacy::Private);
-                self.reply.resolve_youtube(Some(YouTubeVideoOptions {
-                    title: title.read(cx).value().to_string(),
-                    description: description.read(cx).value().to_string(),
-                    visibility,
-                }));
-            }
         }
         close(window, cx);
     }
@@ -1543,41 +1343,23 @@ impl PromptDialog {
             PromptBody::Select(select) => self.reply.resolve_value(select.closed_value()),
             PromptBody::PickInstance(picker) => self.reply.resolve_value(picker.cancel()),
             PromptBody::OutputBox { .. } => self.reply.resolve_ack(),
-            PromptBody::Email { .. } => self.reply.resolve_email(None),
-            PromptBody::YouTube { .. } => self.reply.resolve_youtube(None),
         }
         close(window, cx);
     }
 
-    /// Whether the prompt has a multi-line text box (the Email message, the YouTube description).
     fn has_multi_line_box(&self) -> bool {
-        matches!(self.body, PromptBody::Email { .. } | PromptBody::YouTube { .. })
+        false
     }
 
-    fn multi_line_box(&self) -> Option<&Entity<TextareaState>> {
-        match &self.body {
-            PromptBody::Email { message, .. } => Some(message),
-            PromptBody::YouTube { description, .. } => Some(description),
-            _ => None,
-        }
+    fn multi_line_box_focused(&self, _window: &Window, _cx: &App) -> bool {
+        false
     }
 
-    fn multi_line_box_focused(&self, window: &Window, cx: &App) -> bool {
-        self.multi_line_box().is_some_and(|b| gpui::Focusable::focus_handle(b, cx).is_focused(window))
-    }
+    fn insert_new_line(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 
-    /// `TextBox.OnKeyDown` with `AcceptsReturn`: Return inserts `NewLine` over the selection whatever the modifiers.
-    fn insert_new_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(b) = self.multi_line_box().cloned() {
-            b.update(cx, |s, cx| s.replace("\n", window, cx));
-        }
-    }
-
-    /// The `Margin` and `RowSpacing` of the window's grid, for the prompts laid out as their C# window is; `None` for
-    /// the select prompt (only its buttons) and the destination picker (no C# window).
     fn content_grid(&self) -> Option<(f32, f32)> {
         match self.body {
-            PromptBody::Email { .. } | PromptBody::YouTube { .. } | PromptBody::InputBox { .. } => Some(CARD_GRID),
+            PromptBody::InputBox { .. } => Some(CARD_GRID),
             PromptBody::OutputBox { .. } => Some(OUTPUT_GRID),
             PromptBody::Select(_) | PromptBody::PickInstance(_) => None,
         }
@@ -1589,9 +1371,7 @@ impl PromptDialog {
             PromptBody::InputBox { state, .. } => (i::EDIT, state.display_title().to_string().into()),
             PromptBody::Select(_) => (i::CLIPBOARD_LIST, tr(u::ParserSelectWindow_ShareX_Select).into()),
             PromptBody::OutputBox { title, .. } => (i::TERMINAL, output_box_display_title(title).to_string().into()),
-            PromptBody::Email { .. } => (i::EDIT, tr(u::EmailWindow_ShareX_Send_email).into()),
             PromptBody::PickInstance(_) => (i::UPLOAD, "Choose destination".into()),
-            PromptBody::YouTube { .. } => (i::UPLOAD, tr(u::YouTubeVideoOptionsWindow_ShareX_YouTube_video_options).into()),
         };
         div()
             .flex_none()
@@ -1769,187 +1549,7 @@ impl PromptDialog {
                         .child(sharex_ui::text_area::clipped(gpui::component::Size::XSmall, sharex_ui::text_menu::textarea(Textarea::new(textarea).appearance(false).aria_label(output_box_display_title(title).to_string()).readonly(true).with_size(gpui::component::Size::XSmall).text_size(px(12.0)).line_height(px(14.0)).h_full(), textarea))),
                 )
                 .into_any_element(),
-            PromptBody::Email { to_email, subject, message } => {
-                // `EmailWindow.axaml`: `Border.section-card` (radius 8, padding 16) with To, Subject and Message.
-                let field_box = |state: &Entity<InputState>, name: &'static str, placeholder: &'static str, cx: &App| {
-                    content_text(div())
-                        .h(px(TEXT_BOX_HEIGHT))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(4.0))
-                        .scaled_border(1.0)
-                        .border_color(hsla(p.border))
-                        .bg(hsla(p.control_background))
-                        .hover(move |s| s.bg(hover))
-                        .font_weight(FontWeight::NORMAL)
-                        .child(sharex_ui::text_menu::frame(true))
-                        .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(state, cx), true, p))
-                        .child(div().flex_1().relative().child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(state), name), state)).children(watermark(state, placeholder, 0.0, cx)))
-                };
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .bg(hsla(p.background_panel))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .rounded(px(8.0))
-                    .p(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap(px(5.0))
-                            .child(field_label(tr(u::EmailWindow_To_email), p))
-                            .child(field_box(to_email, tr(u::EmailWindow_To_email), tr(u::EmailWindow_name_example_com), cx)),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap(px(5.0))
-                            .child(field_label(tr(u::EmailWindow_Subject), p))
-                            .child(field_box(subject, tr(u::EmailWindow_Subject), tr(u::EmailWindow_Email_subject), cx)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(5.0))
-                            .child(field_label(tr(u::EmailWindow_Message), p))
-                            .child(
-                                content_text(div())
-                                    .flex_1()
-                                    .min_h_0()
-                                    .min_w_0()
-                                    .rounded(px(4.0))
-                                    .scaled_border(1.0)
-                                    .border_color(hsla(p.border))
-                                    .bg(hsla(p.control_background))
-                                    .hover(move |s| s.bg(hover))
-                                    .child(sharex_ui::text_menu::frame(true))
-                                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(message, cx), true, p))
-                                    // `Padding="9"`, less the textarea's own editor padding of 8,2 at its 16 size (14px text).
-                                    .px(px(1.0))
-                                    .py(px(7.0))
-                                    .font_weight(FontWeight::NORMAL)
-                                    .child(sharex_ui::text_area::wrap_room(message, sharex_ui::text_menu::textarea(Textarea::new(message).appearance(false).aria_label(tr(u::EmailWindow_Message)).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full(), message), cx)),
-                            ),
-                    )
-                    .into_any_element()
-            }
-            PromptBody::YouTube { title, description, visibility, visibility_open } => {
-                // `YouTubeVideoOptionsWindow.axaml`: `Border.section-card` (radius 8, padding 16) holding Title, the
-                // Description filling the rest, and Visibility, 12 apart; each label 5 above its control.
-                let label = |text: &'static str| field_label(text, p);
-                let title_box = content_text(div())
-                    .h(px(TEXT_BOX_HEIGHT))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(4.0))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .bg(hsla(p.control_background))
-                    .hover(move |s| s.bg(hover))
-                    .font_weight(FontWeight::NORMAL)
-                    .child(sharex_ui::text_menu::frame(true))
-                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(title, cx), true, p))
-                    .child(
-                        div()
-                            .flex_1()
-                            .relative()
-                            .child(sharex_ui::text_menu::input(sharex_ui::a11y::text_input(input(title), tr(u::YouTubeVideoOptionsWindow_Title)), title))
-                            .children(watermark(title, tr(u::YouTubeVideoOptionsWindow_Video_title), 0.0, cx)),
-                    );
-                let description_box = content_text(div())
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .rounded(px(4.0))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .bg(hsla(p.control_background))
-                    .hover(move |s| s.bg(hover))
-                    .child(sharex_ui::text_menu::frame(true))
-                    .child(sharex_ui::form::focused_text_box(&gpui::Focusable::focus_handle(description, cx), true, p))
-                    // `Padding="9"`, less the textarea's own editor padding of 8,2 at its 16 size (14px text).
-                    .px(px(1.0))
-                    .py(px(7.0))
-                    .font_weight(FontWeight::NORMAL)
-                    .child(sharex_ui::text_area::wrap_room(description, sharex_ui::text_menu::textarea(
-                        Textarea::new(description).appearance(false).aria_label(tr(u::YouTubeVideoOptionsWindow_Description)).with_size(gpui::component::Size::Size(px(16.0))).line_height(px(multi_line_height())).h_full(),
-                        description,
-                    ), cx));
-                let visibility_combo = self.visibility_combo(*visibility, *visibility_open, p, window, cx);
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .bg(hsla(p.background_panel))
-                    .scaled_border(1.0)
-                    .border_color(hsla(p.border))
-                    .rounded(px(8.0))
-                    .p(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .child(div().flex_none().flex().flex_col().gap(px(5.0)).child(label(tr(u::YouTubeVideoOptionsWindow_Title))).child(title_box))
-                    .child(div().flex_1().min_h_0().flex().flex_col().gap(px(5.0)).child(label(tr(u::YouTubeVideoOptionsWindow_Description))).child(description_box))
-                    .child(div().flex_none().flex().flex_col().gap(px(5.0)).child(label(tr(u::YouTubeVideoOptionsWindow_Visibility))).child(visibility_combo))
-                    .into_any_element()
-            }
         }
-    }
-
-    /// The Visibility `ComboBox`, stretched across the card: ShareX's `ComboBox` style (MinHeight 40, padding 8,6) over
-    /// Fluent's template, with its drop-down glyph.
-    fn visibility_combo(&self, selected: usize, open: bool, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use sharex_ui::combo::{self, ComboKeys};
-        let names = youtube_visibility_names();
-        let select = std::rc::Rc::new(sharex_ui::fields::by_value(cx, |this: &mut Self, index: usize, _, cx| {
-            if let PromptBody::YouTube { visibility, visibility_open, .. } = &mut this.body {
-                *visibility_open = false;
-                if index < YouTubeVideoPrivacy::ALL.len() {
-                    *visibility = index;
-                }
-            }
-            cx.notify();
-        }));
-        let set_open = sharex_ui::fields::by_value(cx, |this: &mut Self, open: bool, _, cx| {
-            if let PromptBody::YouTube { visibility_open, .. } = &mut this.body {
-                *visibility_open = open;
-            }
-            cx.notify();
-        });
-        let nav = combo::state("youtube-visibility", window, cx);
-        let keys = ComboKeys::new(open, names.clone(), Some(selected), set_open, {
-            let select = select.clone();
-            move |i, w, cx| select(i, w, cx)
-        });
-        let trigger = sharex_ui::a11y::name(sharex_ui::form::combo_box("youtube-visibility", names.get(selected).cloned().unwrap_or_default(), 0.0, true, open, p).h(px(TEXT_BOX_HEIGHT)).cursor_pointer(), tr(u::YouTubeVideoOptionsWindow_Visibility))
-            .w_full()
-            .on_click(cx.listener(|this, e, _, cx| {
-                if sharex_ui::dismiss::just_closed("youtube-visibility", e) {
-                    return;
-                }
-                if let PromptBody::YouTube { visibility_open, .. } = &mut this.body {
-                    *visibility_open = !*visibility_open;
-                }
-                cx.notify();
-            }));
-        let mut el = div().relative().w_full().flex().child(combo::keyboard(trigger, &nav, keys, p, window, cx).flex_1());
-        if open {
-            let list = sharex_ui::form::combo_list("youtube-visibility-list", names, selected, 200.0, nav.read(cx).list(), p, move |i, w, cx| select(i, w, cx));
-            el = sharex_ui::combo::with_drop_down(el, list, 3);
-        }
-        el.into_any_element()
     }
 
     fn footer(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1994,30 +1594,6 @@ impl PromptDialog {
                     }))
                     .child(div().flex_1())
                     .child(content_text(dialog_button("close", tr(h::OutputBoxWindow_Close), 96.0, true, true, p)).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))));
-            }
-            PromptBody::Email { .. } => {
-                // `EmailWindow.axaml`: right-aligned Send (primary, `IsDefault`) then Cancel (`IsCancel`), `Button.compact`
-                // (MinWidth 96), Spacing 7; 40 high, as ShareX's `Button` style's `Height` wins over its MinHeight 32.
-                row = div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(7.0))
-                    .child(content_text(dialog_button("send", tr(u::EmailWindow_Send), 96.0, true, true, p)).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))))
-                    .child(content_text(dialog_button("cancel", tr(u::EmailWindow_Cancel), 96.0, false, true, p)).on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))));
-            }
-            PromptBody::YouTube { .. } => {
-                // OK (primary, the default button) then Cancel, right-aligned: `Button.compact` (MinWidth 96), Spacing 7, and
-                // 40 high like the Email prompt's.
-                row = div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(7.0))
-                    .child(content_text(dialog_button("ok", tr(u::YouTubeVideoOptionsWindow_OK), 96.0, true, true, p)).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))))
-                    .child(content_text(dialog_button("cancel", tr(u::YouTubeVideoOptionsWindow_Cancel), 96.0, false, true, p)).on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))));
             }
         }
         row
@@ -2131,9 +1707,9 @@ mod tests {
 
     #[test]
     fn url_dialogs_pick_their_task_and_trim() {
-        assert_eq!(submission(Kind::ShortenUrl, " https://a.io/x "), Some(Submission::Shorten("https://a.io/x".into())));
+        assert_eq!(submission(Kind::UploadUrl, " https://a.io/x "), Some(Submission::DownloadAndUpload("https://a.io/x".into())));
         assert_eq!(submission(Kind::UploadUrl, "ftp://a.io/f.zip"), Some(Submission::DownloadAndUpload("ftp://a.io/f.zip".into())));
-        assert_eq!(submission(Kind::ShortenUrl, "nope"), None);
+        assert_eq!(submission(Kind::UploadUrl, "nope"), None);
         assert_eq!(submission(Kind::UploadUrl, ""), None);
     }
 
@@ -2214,35 +1790,22 @@ mod tests {
     #[test]
     fn prompt_windows_follow_the_csharp_xaml() {
         use crate::test_support::legacy_source;
-        let (Some(email), Some(youtube), Some(output), Some(input), Some(styles)) = (
-            legacy_source("ShareX.UploadersLib/Presentation/Email/EmailWindow.axaml"),
-            legacy_source("ShareX.UploadersLib/Presentation/YouTube/YouTubeVideoOptionsWindow.axaml"),
+        let (Some(output), Some(input), Some(styles)) = (
             legacy_source("ShareX.HelpersLib/Presentation/OutputBox/OutputBoxWindow.axaml"),
             legacy_source("ShareX.HelpersLib/Presentation/InputBox/InputBoxWindow.axaml"),
             legacy_source("ShareX.Avalonia/Theming/ControlStyles.axaml"),
         ) else {
             return;
         };
-        let (email, youtube, output, input, styles) = (email.as_str(), youtube.as_str(), output.as_str(), input.as_str(), styles.as_str());
+        let (output, input, styles) = (output.as_str(), input.as_str(), styles.as_str());
         let size = |xaml: &str| (xaml_attr(xaml, "<Window", "Width"), xaml_attr(xaml, "<Window", "Height"));
         let min_size = |xaml: &str| (xaml_attr(xaml, "<Window", "MinWidth"), xaml_attr(xaml, "<Window", "MinHeight"));
-        // The grid under `ThemeVariantScope`: its margin, and the spacing between the content and the button row.
         let grid = |xaml: &str| (xaml_attr(xaml, "<ThemeVariantScope>", "Margin"), xaml_attr(xaml, "<ThemeVariantScope>", "RowSpacing"));
-        assert_eq!((size(email), min_size(email)), (EMAIL_SIZE, EMAIL_MIN_SIZE));
-        assert_eq!((size(youtube), min_size(youtube)), (YOUTUBE_SIZE, YOUTUBE_MIN_SIZE));
         assert_eq!((size(output), min_size(output)), (OUTPUT_BOX_SIZE, OUTPUT_BOX_MIN_SIZE));
-        assert_eq!((grid(email), grid(youtube), grid(input)), (CARD_GRID, CARD_GRID, CARD_GRID));
+        assert_eq!(grid(input), CARD_GRID);
         assert_eq!(grid(output), OUTPUT_GRID);
-        // The cards' padding and corners, and each field label's 5 below it.
-        for xaml in [email, youtube] {
-            assert_eq!(xaml_setter(xaml, "Border.section-card", "Padding"), 16.0);
-            assert_eq!(xaml_setter(xaml, "Border.section-card", "CornerRadius"), 8.0);
-            assert!(xaml.contains("<Setter Property=\"Margin\" Value=\"0,0,0,5\"/>"));
-            // `Button.compact`'s MinHeight 32 is under ShareX's `Button` style's `Height`, which the prompts' buttons get.
-            assert_eq!(xaml_setter(xaml, "Button.compact", "MinWidth"), 96.0);
-        }
-        assert_eq!(xaml_setter(styles, "TextBox", "MinHeight"), TEXT_BOX_HEIGHT);
-        assert_eq!(xaml_setter(styles, "ComboBox", "MinHeight"), TEXT_BOX_HEIGHT);
+        assert_eq!(xaml_setter(styles, "TextBox", "MinHeight"), 40.0);
+        assert_eq!(xaml_setter(styles, "ComboBox", "MinHeight"), 40.0);
         assert_eq!(xaml_setter(styles, "Button", "Height"), 40.0);
     }
 
@@ -2310,7 +1873,6 @@ mod tests {
         assert_eq!(interaction.select(&["first".into(), "second".into()]), Some("first".to_string()));
         assert_eq!(interaction.select(&[]), None);
         assert_eq!(interaction.select(&[String::new()]), None);
-        assert_eq!(interaction.email_dialog("a@b.com", "Subj", "Body"), None);
         interaction.output_box("Title", "Body");
     }
 
@@ -2321,106 +1883,7 @@ mod tests {
         let interaction = AppInteraction::with_sender(tx);
         assert_eq!(interaction.input_box("Title", "fallback"), Some("fallback".to_string()));
         assert_eq!(interaction.select(&["opt1".into(), "opt2".into()]), Some("opt1".to_string()));
-        assert_eq!(interaction.email_dialog("a@b.com", "Subj", "Body"), None);
         interaction.output_box("Title", "Body");
-    }
-
-    #[test]
-    fn background_channel_handles_youtube_options_ok_cancel_and_unavailable() {
-        let asked = YouTubeVideoOptions { title: "clip".into(), description: String::new(), visibility: YouTubeVideoPrivacy::Private };
-        // Without a window the options go as they are.
-        assert_eq!(AppInteraction::headless().youtube_video_options(&asked), Some(asked.clone()));
-        let (tx, rx) = async_channel::unbounded::<PromptRequest>();
-        let interaction = Arc::new(AppInteraction::with_sender(tx));
-        let worker_interaction = interaction.clone();
-        let worker_asked = asked.clone();
-        let worker = std::thread::spawn(move || {
-            let ok = worker_interaction.youtube_video_options(&worker_asked);
-            let cancelled = worker_interaction.youtube_video_options(&worker_asked);
-            let unavailable = worker_interaction.youtube_video_options(&worker_asked);
-            (ok, cancelled, unavailable)
-        });
-        let chosen = YouTubeVideoOptions { title: "Edited".into(), description: "About it".into(), visibility: YouTubeVideoPrivacy::Unlisted };
-        match rx.recv_blocking().unwrap() {
-            PromptRequest::YouTube { options, reply } => {
-                assert_eq!(options, asked);
-                reply.send(PromptOutcome::Resolved(Some(chosen.clone()))).unwrap();
-            }
-            _ => panic!("expected YouTube"),
-        }
-        match rx.recv_blocking().unwrap() {
-            PromptRequest::YouTube { reply, .. } => reply.send(PromptOutcome::Resolved(None)).unwrap(),
-            _ => panic!("expected YouTube"),
-        }
-        match rx.recv_blocking().unwrap() {
-            PromptRequest::YouTube { reply, .. } => reply.send(PromptOutcome::Unavailable).unwrap(),
-            _ => panic!("expected YouTube"),
-        }
-        let (ok, cancelled, unavailable) = worker.join().unwrap();
-        assert_eq!(ok, Some(chosen));
-        assert_eq!(cancelled, None);
-        assert_eq!(unavailable, Some(asked));
-    }
-
-    #[test]
-    fn youtube_visibility_lists_the_enum_in_order() {
-        let names = youtube_visibility_names();
-        assert_eq!(names.len(), YouTubeVideoPrivacy::ALL.len());
-        assert_eq!(names[YouTubeVideoPrivacy::Private.index()].as_ref(), tr(u::YouTubeVideoPrivacy_Private));
-    }
-
-    #[test]
-    fn background_channel_handles_email_submit_cancel_and_unavailable() {
-        let (tx, rx) = async_channel::unbounded::<PromptRequest>();
-        let interaction = Arc::new(AppInteraction::with_sender(tx));
-
-        let worker_interaction = interaction.clone();
-        let worker = std::thread::spawn(move || {
-            let sent = worker_interaction.email_dialog("prev@example.com", "Subj", "Body");
-            let cancelled = worker_interaction.email_dialog("", "Subj", "Body");
-            let unavailable = worker_interaction.email_dialog("", "Subj", "Body");
-            (sent, cancelled, unavailable)
-        });
-
-        match rx.recv_blocking().unwrap() {
-            PromptRequest::Email { to_email, subject, body, reply } => {
-                assert_eq!(to_email, "prev@example.com");
-                assert_eq!(subject, "Subj");
-                assert_eq!(body, "Body");
-                reply
-                    .send(PromptOutcome::Resolved(Some(EmailPromptResult {
-                        to_email: "next@example.com".into(),
-                        subject: "Edited".into(),
-                        body: "Edited body".into(),
-                    })))
-                    .unwrap();
-            }
-            _ => panic!("expected Email"),
-        }
-        match rx.recv_blocking().unwrap() {
-            PromptRequest::Email { reply, .. } => {
-                reply.send(PromptOutcome::Resolved(None)).unwrap();
-            }
-            _ => panic!("expected Email"),
-        }
-        match rx.recv_blocking().unwrap() {
-            PromptRequest::Email { reply, .. } => {
-                reply.send(PromptOutcome::Unavailable).unwrap();
-            }
-            _ => panic!("expected Email"),
-        }
-
-        let (sent, cancelled, unavailable) = worker.join().unwrap();
-        assert_eq!(
-            sent,
-            Some(EmailPromptResult {
-                to_email: "next@example.com".into(),
-                subject: "Edited".into(),
-                body: "Edited body".into(),
-            })
-        );
-        assert_eq!(cancelled, None);
-        assert_eq!(unavailable, None);
     }
 
     #[test]

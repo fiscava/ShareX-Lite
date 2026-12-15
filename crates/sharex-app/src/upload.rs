@@ -40,27 +40,10 @@ pub fn destinations(task: &TaskSettings) -> Destinations {
     }
 }
 
-/// The uploader settings for a task: a task can override the custom uploader (`OverrideCustomUploader`) and the FTP account (`OverrideFTP`) to use,
-/// and hands its text format to the text uploaders (`WorkerTask.CreateTaskReferenceHelper`).
+/// The uploader settings for a task.
 fn config_for(task: &TaskSettings, config: &UploadersConfig) -> UploadersConfig {
     let mut config = config.clone();
     config.task_text_format = task.advanced().text_format;
-    if task.override_custom_uploader && !config.custom_uploaders_list.is_empty() {
-        // `CustomFileUploaderService.CreateUploader`: `BetweenOrDefault(0, Count - 1)` takes uploader 0 for an index out of range.
-        let index = if (0..config.custom_uploaders_list.len() as i32).contains(&task.custom_uploader_index) { task.custom_uploader_index } else { 0 };
-        config.custom_image_uploader_selected = index;
-        config.custom_text_uploader_selected = index;
-        config.custom_file_uploader_selected = index;
-        config.custom_url_shortener_selected = index;
-        config.custom_url_sharing_service_selected = index;
-    }
-    if task.override_ftp && !config.ftp_account_list.is_empty() {
-        // `FTPFileUploaderService.CreateUploader`: `BetweenOrDefault(0, Count - 1)` takes account 0 for an index out of range.
-        let index = if (0..config.ftp_account_list.len() as i32).contains(&task.ftp_index) { task.ftp_index } else { 0 };
-        config.ftp_selected_image = index;
-        config.ftp_selected_text = index;
-        config.ftp_selected_file = index;
-    }
     config
 }
 
@@ -136,10 +119,6 @@ pub fn replace_upload_info(mut out: String, item: &TaskItem, result: &UploadResu
 /// What a task sends.
 pub enum Payload {
     Data(DataKind, Arc<[u8]>),
-    /// A URL to shorten (`TaskJob.ShortenURL`).
-    ShortenUrl(String),
-    /// A URL to share (`TaskJob.ShareURL`).
-    ShareUrl(String),
     /// A file to download into `path` (`DownloadFromURL`), then upload when `upload` is set (`TaskJob.DownloadUpload`);
     /// without it the task ends with the saved file (`TaskJob.Download`).
     Download { url: String, path: std::path::PathBuf, kind: DataKind, upload: bool },
@@ -300,7 +279,6 @@ fn before_upload_data(payload: &Payload) -> Option<crate::before_upload_window::
         Payload::Data(DataKind::Image, _) => Some(DataType::Image),
         Payload::Data(DataKind::Text, _) => Some(DataType::Text),
         Payload::Data(DataKind::File, _) => Some(DataType::File),
-        Payload::ShortenUrl(_) | Payload::ShareUrl(_) => Some(DataType::Url),
         Payload::Download { .. } | Payload::DownloadFailed(_) => None,
     }
 }
@@ -448,10 +426,8 @@ fn begin(
 ) {
     let kind = match &payload {
         Payload::Data(k, _) | Payload::Download { kind: k, .. } => *k,
-        Payload::ShortenUrl(_) | Payload::ShareUrl(_) | Payload::DownloadFailed(_) => DataKind::File,
+        Payload::DownloadFailed(_) => DataKind::File,
     };
-    let shorten_only = matches!(payload, Payload::ShortenUrl(_));
-    let share_only = matches!(payload, Payload::ShareUrl(_));
     let download_only = matches!(payload, Payload::Download { upload: false, .. } | Payload::DownloadFailed(_));
     // The file to delete after the upload, captured now with its fingerprint: the one the data came from, never
     // a path a Save with dialog writes into the task later, and only removed at the end if the file is still
@@ -460,7 +436,6 @@ fn begin(
     let delete_file = if deletes_file_after_upload(job, &task) { file_path.and_then(CapturedFile::capture) } else { None };
     let state = AppState::get(cx);
     let destinations = destinations(&task);
-    let sharing_service = task.url_sharing_service_destination.clone();
     let config = config_for(&task, &state.uploaders);
     let routes = state.routes.snapshot();
     let task_route_overrides = task.route_overrides.clone();
@@ -470,10 +445,6 @@ fn begin(
     let (host, route_tags) = if download_only {
         // `TaskInfo.UploaderHost` is empty for a task that uploads nothing.
         (String::new(), Vec::new())
-    } else if shorten_only {
-        (sharex_uploaders::shortener_name(&destinations), Vec::new())
-    } else if share_only {
-        (sharex_uploaders::sharing_service_name(&sharing_service), Vec::new())
     } else {
         let outcome = sharex_uploaders::resolve_upload_route_for_task(
             &config,
@@ -539,16 +510,14 @@ fn begin(
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(crate::upload_dialogs::AppInteraction::new(cx));
     let secrets = AppState::get(cx).secrets.clone();
     let work = sharex_ui::large_stack::spawn("upload-task", move || {
-        let mut config = config;
         let started = std::time::Instant::now();
         // A downloaded image, for the task thumbnail.
         let mut downloaded_image = None;
         let mut routed = None;
         let mut result = match payload {
             Payload::Data(kind, data) => {
-                let mut refreshed: Option<sharex_uploaders::oauth::RefreshedOAuth> = None;
                 let upload = || {
-                    let r = sharex_uploaders::upload_routed_for_task_with_secrets(
+                    sharex_uploaders::upload_routed_for_task_with_secrets(
                         &job,
                         &config,
                         &destinations,
@@ -561,18 +530,12 @@ fn begin(
                         data.clone(),
                         &file_name,
                         &interaction,
-                    );
-                    if let Some(new) = &r.result.refreshed_oauth {
-                        note_refreshed_oauth(&mut refreshed, &mut config, new);
-                    }
-                    r
+                    )
                 };
                 let r = with_retries(retries, || job.is_cancelled(), |r: &sharex_uploaders::RoutedUpload| r.result.is_error(), || std::thread::sleep(std::time::Duration::from_secs(1)), upload);
                 routed = r.resolution;
-                UploadResult { refreshed_oauth: refreshed, ..r.result }
+                r.result
             }
-            Payload::ShortenUrl(url) => sharex_uploaders::UploadResult { url, ..Default::default() },
-            Payload::ShareUrl(url) => sharex_uploaders::UploadResult { url, is_url_expected: false, ..Default::default() },
             Payload::DownloadFailed(error) => download_failed(&error, job.is_cancelled()),
             // A download that only saves (`TaskJob.Download`); one that uploads is downloaded in `download_then_upload`.
             Payload::Download { url, path, kind, .. } => {
@@ -597,7 +560,7 @@ fn begin(
             }
         };
         let elapsed = started.elapsed().as_millis();
-        if !job.is_cancelled() && !result.url.is_empty() && !shorten_only && !share_only {
+        if !job.is_cancelled() && !result.url.is_empty() {
             if upload_settings.url_regex_replace {
                 if let Ok(re) = fancy_regex::Regex::new(&upload_settings.url_regex_replace_pattern) {
                     result.url = re.replace_all(&result.url, upload_settings.url_regex_replace_replacement.as_str()).into_owned();
@@ -606,27 +569,6 @@ fn begin(
             if advanced.result_force_https {
                 result.force_https();
             }
-            let auto_shorten = advanced.auto_shorten_url_length > 0 && result.url.chars().count() > advanced.auto_shorten_url_length as usize;
-            if after.contains(AfterUploadTasks::UseURLShortener) || auto_shorten {
-                let short = sharex_uploaders::shorten_url(&job, &config, &destinations, &result.url, &interaction);
-                result.shortened_url = short.shortened_url;
-                result.errors.extend(short.errors);
-            }
-            if after.contains(AfterUploadTasks::ShareURL) {
-                let to_share = result.best_url().to_string();
-                let shared = sharex_uploaders::share_url(&job, &config, &sharing_service, &to_share, &interaction);
-                add_errors(&mut result, shared);
-            }
-        }
-        if shorten_only && !job.is_cancelled() {
-            let short = sharex_uploaders::shorten_url(&job, &config, &destinations, &result.url, &interaction);
-            result.shortened_url = short.shortened_url;
-            result.errors.extend(short.errors);
-        }
-        if share_only && !job.is_cancelled() {
-            let shared = sharex_uploaders::share_url(&job, &config, &sharing_service, &result.url, &interaction);
-            add_errors(&mut result, shared);
-            result.is_url_expected = false;
         }
         (result, elapsed, job.is_cancelled(), downloaded_image, routed)
     });
@@ -673,12 +615,7 @@ fn begin(
         {
             let _ = sharex_core::clipboard::clear();
         }
-        let mut result = result;
-        let refreshed = result.refreshed_oauth.take();
         let _ = cx.update(|cx| {
-            if let Some(refreshed) = refreshed {
-                store_refreshed_oauth(AppState::get_mut(cx), &refreshed);
-            }
             if let Some(t) = AppState::get_mut(cx).tasks.iter_mut().find(|t| t.id == item_id) {
                 if let Some(image) = downloaded_image {
                     t.image.get_or_insert(image);
@@ -695,30 +632,6 @@ fn begin(
     .detach();
 }
 
-/// Keeps a token an upload attempt refreshed: in `config`, so a retry starts from it (Box takes each refresh token
-/// once), and in `refreshed`, merged with an earlier attempt's, for the app to store when the task ends (#1799).
-fn note_refreshed_oauth(
-    refreshed: &mut Option<sharex_uploaders::oauth::RefreshedOAuth>,
-    config: &mut sharex_uploaders::UploadersConfig,
-    new: &sharex_uploaders::oauth::RefreshedOAuth,
-) {
-    new.apply_to_snapshot(config);
-    *refreshed = Some(match refreshed.take() {
-        Some(earlier) => earlier.merge(new.clone()),
-        None => new.clone(),
-    });
-}
-
-/// Stores a token a built-in uploader refreshed in the uploader settings and saves them (C# keeps it in
-/// `OAuth2Info.Token`, which its next save writes). A sign-out or new sign-in made during the upload wins (#1799).
-pub(crate) fn store_refreshed_oauth(state: &mut AppState, refreshed: &sharex_uploaders::oauth::RefreshedOAuth) -> bool {
-    let stored = refreshed.store_into(&mut state.uploaders);
-    if stored {
-        state.save_uploaders();
-    }
-    stored
-}
-
 /// The Host and Route* tags History records: the destination that actually received the file (it differs from the
 /// routed one after a per-upload picker swap), else the ones computed before the upload.
 fn final_route(routed: Option<&sharex_uploaders::RouteResolution>, host: String, tags: Vec<(String, String)>) -> (String, Vec<(String, String)>) {
@@ -731,14 +644,6 @@ fn final_route(routed: Option<&sharex_uploaders::RouteResolution>, host: String,
 /// `WorkerTask.ReplaceReservedCharacters`-like file names: characters that break URLs become `_`.
 fn replace_reserved(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || "-._~".contains(c) { c } else { '_' }).collect()
-}
-
-/// `Info.Result.Errors.Add(result.Errors)`: another result's errors, and its error title when this one has none.
-fn add_errors(result: &mut UploadResult, other: UploadResult) {
-    result.errors.extend(other.errors);
-    if result.error_title.is_empty() {
-        result.error_title = other.error_title;
-    }
 }
 
 /// Whether the upload succeeded: the condition the after upload jobs also need (`DoAfterUploadJobs` runs when
@@ -1301,37 +1206,6 @@ mod tests {
         assert_eq!((retry_count(-1), retry_count(0), retry_count(3)), (0, 0, 3));
     }
 
-    #[test]
-    fn a_shared_url_keeps_the_share_service_error_title() {
-        // A share-only task starts from an empty result, so the notification shows the service's "{0} error" title.
-        let mut result = UploadResult { url: "https://u".into(), ..Default::default() };
-        add_errors(&mut result, UploadResult { errors: vec!["denied".into()], error_title: "Twitter error".into(), ..Default::default() });
-        assert_eq!((result.errors.as_slice(), result.error_title.as_str()), (&["denied".to_string()][..], "Twitter error"));
-        // An upload's own title stays.
-        add_errors(&mut result, UploadResult { errors: vec!["again".into()], error_title: "Other error".into(), ..Default::default() });
-        assert_eq!(result.error_title, "Twitter error");
-        assert_eq!(result.errors.len(), 2);
-    }
-
-    /// Only the legacy selection (`FTPSelected*`) that an unmigrated built-in FTP destination reads; which instance a
-    /// migrated hotkey uploads to is decided by its route overrides (see the migration tests), not here.
-    #[test]
-    fn config_for_applies_a_task_ftp_override_to_the_legacy_selection() {
-        let config = UploadersConfig { ftp_account_list: vec![Default::default(), Default::default(), Default::default()], ftp_selected_image: 2, ..Default::default() };
-        let mut task = TaskSettings::default();
-        // Not overriding: the legacy choices stay.
-        assert_eq!(config_for(&task, &config).ftp_selected_image, 2);
-        task.override_ftp = true;
-        task.ftp_index = 1;
-        let c = config_for(&task, &config);
-        assert_eq!((c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file), (1, 1, 1));
-        task.ftp_index = 7;
-        let c = config_for(&task, &config);
-        assert_eq!((c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file), (0, 0, 0));
-        // No accounts: nothing to select.
-        assert_eq!(config_for(&task, &UploadersConfig::default()).ftp_selected_image, 0);
-    }
-
     /// #1761: `WorkerTask.CreateTaskReferenceHelper` hands the task's `AdvancedSettings.TextFormat` to the text uploaders.
     #[test]
     fn config_for_hands_over_the_task_text_format() {
@@ -1342,134 +1216,6 @@ mod tests {
         advanced.text_format = "csharp".into();
         task.advanced_settings = Some(advanced);
         assert_eq!(config_for(&task, &config).task_text_format, "csharp");
-    }
-
-    #[test]
-    fn config_for_applies_custom_uploader_override_with_zero_fallback() {
-        let config = UploadersConfig {
-            custom_uploaders_list: vec![Default::default(), Default::default(), Default::default()],
-            custom_image_uploader_selected: 2,
-            custom_text_uploader_selected: 1,
-            custom_file_uploader_selected: 2,
-            custom_url_shortener_selected: 1,
-            custom_url_sharing_service_selected: 2,
-            ..Default::default()
-        };
-        let custom_fields = |c: &UploadersConfig| {
-            (
-                c.custom_image_uploader_selected,
-                c.custom_text_uploader_selected,
-                c.custom_file_uploader_selected,
-                c.custom_url_shortener_selected,
-                c.custom_url_sharing_service_selected,
-            )
-        };
-
-        // Override disabled: existing selections stay unchanged.
-        let off = TaskSettings { override_custom_uploader: false, custom_uploader_index: 1, ..Default::default() };
-        assert_eq!(custom_fields(&config_for(&off, &config)), (2, 1, 2, 1, 2));
-
-        // Empty list: existing selections stay unchanged.
-        let empty = UploadersConfig {
-            custom_image_uploader_selected: 2,
-            custom_text_uploader_selected: 1,
-            custom_file_uploader_selected: 2,
-            custom_url_shortener_selected: 1,
-            custom_url_sharing_service_selected: 2,
-            ..Default::default()
-        };
-        let on = TaskSettings { override_custom_uploader: true, custom_uploader_index: 1, ..Default::default() };
-        assert_eq!(custom_fields(&config_for(&on, &empty)), (2, 1, 2, 1, 2));
-
-        // In-range index: sets all 5 custom uploader selections.
-        assert_eq!(custom_fields(&config_for(&on, &config)), (1, 1, 1, 1, 1));
-
-        // Out-of-range negative and high indices fall back to 0 (not len - 1).
-        for bad in [-1, 3, 99] {
-            let t = TaskSettings { override_custom_uploader: true, custom_uploader_index: bad, ..Default::default() };
-            assert_eq!(custom_fields(&config_for(&t, &config)), (0, 0, 0, 0, 0), "index {bad}");
-        }
-    }
-
-    #[test]
-    fn config_for_applies_ftp_override_with_zero_fallback_across_all_fields() {
-        let config = UploadersConfig {
-            ftp_account_list: vec![Default::default(), Default::default(), Default::default()],
-            ftp_selected_image: 2,
-            ftp_selected_text: 1,
-            ftp_selected_file: 2,
-            ..Default::default()
-        };
-        let ftp_fields = |c: &UploadersConfig| (c.ftp_selected_image, c.ftp_selected_text, c.ftp_selected_file);
-
-        // Override disabled: existing selections stay unchanged.
-        let off = TaskSettings { override_ftp: false, ftp_index: 1, ..Default::default() };
-        assert_eq!(ftp_fields(&config_for(&off, &config)), (2, 1, 2));
-
-        // Empty list: existing selections stay unchanged.
-        let empty = UploadersConfig { ftp_selected_image: 2, ftp_selected_text: 1, ftp_selected_file: 2, ..Default::default() };
-        let on = TaskSettings { override_ftp: true, ftp_index: 1, ..Default::default() };
-        assert_eq!(ftp_fields(&config_for(&on, &empty)), (2, 1, 2));
-
-        // Valid index: sets all 3 FTP selections.
-        assert_eq!(ftp_fields(&config_for(&on, &config)), (1, 1, 1));
-
-        // Out-of-range negative and high indices fall back to 0.
-        for bad in [-1, 3, 7] {
-            let t = TaskSettings { override_ftp: true, ftp_index: bad, ..Default::default() };
-            assert_eq!(ftp_fields(&config_for(&t, &config)), (0, 0, 0), "index {bad}");
-        }
-    }
-
-    fn oauth_token(access: &str, refresh: &str) -> sharex_uploaders::oauth::OAuth2Token {
-        sharex_uploaders::oauth::OAuth2Token { access_token: access.into(), refresh_token: refresh.into(), expires_in: 3600, ..Default::default() }
-    }
-
-    fn box_account(token: Option<sharex_uploaders::oauth::OAuth2Token>) -> Option<sharex_uploaders::oauth::OAuth2Info> {
-        Some(sharex_uploaders::oauth::OAuth2Info { token, ..sharex_uploaders::oauth::OAuth2Info::new("box-cid", "box-sec") })
-    }
-
-    /// #1799: a retry starts from the token the failed attempt refreshed (Box takes each refresh token once), and the
-    /// task ends with one refresh to store: from the token the task started with to the last one.
-    #[test]
-    fn note_refreshed_oauth_feeds_the_retry_and_merges_attempts() {
-        use sharex_uploaders::oauth::{OAuthAccount, RefreshedOAuth};
-        let mut config = UploadersConfig { box_oauth2_info: box_account(Some(oauth_token("t1", "r1"))), ..Default::default() };
-        let mut refreshed = None;
-        let first = RefreshedOAuth { account: OAuthAccount::Box, initial_token: Some(oauth_token("t1", "r1")), token: oauth_token("t2", "r2") };
-        note_refreshed_oauth(&mut refreshed, &mut config, &first);
-        assert_eq!(config.box_oauth2_info.as_ref().unwrap().token, Some(oauth_token("t2", "r2")));
-        let second = RefreshedOAuth { account: OAuthAccount::Box, initial_token: Some(oauth_token("t2", "r2")), token: oauth_token("t3", "r3") };
-        note_refreshed_oauth(&mut refreshed, &mut config, &second);
-        let merged = refreshed.unwrap();
-        assert_eq!((merged.initial_token, merged.token), (Some(oauth_token("t1", "r1")), oauth_token("t3", "r3")));
-    }
-
-    /// #1799: the app stores the refreshed token and saves `UploadersConfig.json`, unless the account was signed out
-    /// (or signed in again) during the upload.
-    #[test]
-    fn store_refreshed_oauth_saves_unless_the_account_changed_meanwhile() {
-        use sharex_uploaders::oauth::{OAuthAccount, RefreshedOAuth};
-        let dir = std::env::temp_dir().join(format!("sharex-app-refreshed-oauth-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let paths = sharex_core::AppPaths { personal_folder: dir.clone(), portable: false, sandbox: false };
-        let mut state = AppState::load(paths.clone());
-        let file = paths.uploaders_config_file_for(&state.config);
-        let refreshed = RefreshedOAuth { account: OAuthAccount::Box, initial_token: Some(oauth_token("t1", "r1")), token: oauth_token("t2", "r2") };
-
-        // Signed out during the upload: nothing stored, nothing saved.
-        state.uploaders.box_oauth2_info = box_account(None);
-        assert!(!store_refreshed_oauth(&mut state, &refreshed));
-        assert!(!file.exists());
-
-        state.uploaders.box_oauth2_info = box_account(Some(oauth_token("t1", "r1")));
-        assert!(store_refreshed_oauth(&mut state, &refreshed));
-        assert_eq!(state.uploaders.box_oauth2_info.as_ref().unwrap().token, Some(oauth_token("t2", "r2")));
-        let saved = UploadersConfig::load(&file, None);
-        let token = saved.box_oauth2_info.and_then(|i| i.token).unwrap();
-        assert_eq!((token.access_token.as_str(), token.refresh_token.as_str()), ("t2", "r2"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -7,7 +7,6 @@ use crate::destination_form::{
     FieldKind, FormField, RawInput, apply_form, form_fields, form_fields_for_uploader,
     raw_input_of, secret_edited,
 };
-use crate::destination_ftp_view as ftp;
 use crate::destination_s3_view as s3;
 use gpui::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui::{
@@ -44,18 +43,7 @@ pub(crate) struct SettingsForm {
     unsupported: Vec<String>,
     /// Set when the form is the Amazon S3 page: the defaults seeded into members the stored settings lack.
     s3_seeded: Option<Vec<(String, Value)>>,
-    /// Set when the form is the FTP page: the form is built over the instance's one account, and this holds what the
-    /// Apply path needs to put the edited account back.
-    ftp: Option<FtpPage>,
     _subs: Vec<Subscription>,
-}
-
-/// What the FTP page keeps of the stored settings.
-struct FtpPage {
-    /// The defaults seeded into account members the stored account lacks.
-    seeded: Vec<(String, Value)>,
-    /// The stored settings (`FTPAccountList` of one, and anything beside it); the form edits the account inside.
-    outer: Value,
 }
 
 impl SettingsForm {
@@ -70,17 +58,6 @@ impl SettingsForm {
         let mut base = settings.clone();
         let mut s3_seeded = None;
         let mut order: Vec<&str> = Vec::new();
-        let mut ftp_page = None;
-        if ftp::is_ftp(uploader)
-            && let Some((flat, added)) = ftp::flatten(settings)
-        {
-            let keys = ftp::page_keys();
-            if ftp::layout_supported(&form_fields(&flat, &keys).0) {
-                base = flat;
-                ftp_page = Some(FtpPage { seeded: added, outer: settings.clone() });
-                order = keys;
-            }
-        }
         if s3::is_s3(uploader) {
             let (seeded, added) = s3::seed(settings);
             let keys = s3::page_keys();
@@ -90,7 +67,7 @@ impl SettingsForm {
                 order = keys;
             }
         }
-        let (fields, unsupported) = if s3_seeded.is_some() || ftp_page.is_some() {
+        let (fields, unsupported) = if s3_seeded.is_some() {
             form_fields(&base, &order)
         } else {
             form_fields_for_uploader(&base, uploader)
@@ -124,9 +101,9 @@ impl SettingsForm {
                 }
             }
         }
-        // The S3 and FTP pages' URL previews and enable rules read the boxes, so typing redraws the window.
+        // The S3 page's URL preview and enable rules read the boxes, so typing redraws the window.
         let mut subs = Vec::new();
-        if s3_seeded.is_some() || ftp_page.is_some() {
+        if s3_seeded.is_some() {
             for control in &controls {
                 if let RowControl::Text(state) = control {
                     subs.push(cx.subscribe(state, |_: &mut V, _, e: &InputEvent, cx| {
@@ -143,7 +120,6 @@ impl SettingsForm {
             controls,
             unsupported,
             s3_seeded,
-            ftp: ftp_page,
             _subs: subs,
         }
     }
@@ -151,11 +127,6 @@ impl SettingsForm {
     /// Whether the form is drawn as the Amazon S3 page.
     pub(crate) fn is_s3_page(&self) -> bool {
         self.s3_seeded.is_some()
-    }
-
-    /// Whether the form is drawn as the FTP page.
-    pub(crate) fn is_ftp_page(&self) -> bool {
-        self.ftp.is_some()
     }
 
     pub(crate) fn index_of(&self, key: &str) -> Option<usize> {
@@ -210,10 +181,6 @@ impl SettingsForm {
         let mut settings = apply_form(&self.base, &self.fields, &self.raw_inputs(cx))?;
         if let Some(added) = &self.s3_seeded {
             s3::strip_seeded(&mut settings, added);
-        }
-        if let Some(page) = &self.ftp {
-            s3::strip_seeded(&mut settings, &page.seeded);
-            return Ok(ftp::wrap(&page.outer, settings));
         }
         Ok(settings)
     }

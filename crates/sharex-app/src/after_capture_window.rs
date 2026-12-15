@@ -270,55 +270,25 @@ impl DestinationOption {
     }
 }
 
-/// `UploadersConfigValidator.Validate` for an image or file destination (`CheckConfig`): a custom uploader needs a
-/// valid index (`CustomUploadersList.IsValidIndex(Custom*UploaderSelected)`), the rest what their service needs.
 fn destination_valid(name: &str, config: &UploadersConfig) -> bool {
-    let valid_index = |i: i32| usize::try_from(i).is_ok_and(|i| i < config.custom_uploaders_list.len());
-    match name {
-        "CustomImageUploader" => valid_index(config.custom_image_uploader_selected),
-        "CustomFileUploader" => valid_index(config.custom_file_uploader_selected),
-        _ => sharex_uploaders::instance_validate::validate_uploader_config(name, config).is_ok(),
-    }
+    sharex_uploaders::instance_validate::validate_uploader_config(name, config).is_ok()
 }
 
-/// `GetCustomDestinationLabel`: "Custom [name]" with the task's custom uploader when it overrides it
-/// (`BetweenOrDefault`), else the selected one, or the destination's own label when there is none.
-fn custom_label(index: i32, task: &TaskSettings, config: &UploadersConfig, fallback: &str) -> String {
-    let count = config.custom_uploaders_list.len() as i32;
-    let index = if task.override_custom_uploader {
-        let i = task.custom_uploader_index;
-        if (0..count).contains(&i) { i } else { 0 }
-    } else {
-        index
-    };
-    match usize::try_from(index).ok().and_then(|i| config.custom_uploaders_list.get(i)) {
-        Some(item) => tr(m::AfterCaptureWindow_CustomUploader).replace("{0}", &item.display_name()),
-        None => fallback.to_string(),
-    }
-}
-
-/// `CreateDestinationOptions`: the image destinations that are set up, without "File uploader", then the file
-/// destinations that are set up; and the one the task uses, if it is listed.
+/// `CreateDestinationOptions`: the destinations that are set up, and the one the task uses, if it is listed.
 pub fn destination_options(task: &TaskSettings, config: &UploadersConfig) -> (Vec<DestinationOption>, Option<usize>) {
     let mut options = Vec::new();
     for name in IMAGE_DESTINATIONS.names() {
         if name == "FileUploader" || !destination_valid(name, config) {
             continue;
         }
-        let mut label = IMAGE_DESTINATIONS.describe(name).to_string();
-        if name == "CustomImageUploader" {
-            label = custom_label(config.custom_image_uploader_selected, task, config, &label);
-        }
+        let label = IMAGE_DESTINATIONS.describe(name).to_string();
         options.push(DestinationOption { label, image: name.to_string(), file: None });
     }
     for name in FILE_DESTINATIONS.names() {
         if !destination_valid(name, config) {
             continue;
         }
-        let mut label = FILE_DESTINATIONS.describe(name).to_string();
-        if name == "CustomFileUploader" {
-            label = custom_label(config.custom_file_uploader_selected, task, config, &label);
-        }
+        let label = FILE_DESTINATIONS.describe(name).to_string();
         options.push(DestinationOption { label, image: "FileUploader".into(), file: Some(name.to_string()) });
     }
     let selected = options.iter().position(|o| o.is_selected(task));
@@ -1277,26 +1247,22 @@ mod tests {
     #[test]
     fn destinations_list_what_is_set_up() {
         let mut config = UploadersConfig::default();
-        let mut task = TaskSettings { image_destination: "Imgur".into(), ..Default::default() };
+        let mut task = TaskSettings { image_destination: "FileUploader".into(), image_file_destination: "ImgFish".into(), ..Default::default() };
         let (options, selected) = destination_options(&task, &config);
-        // Imgur works anonymously; File uploader itself is never listed, a custom uploader only with one set up.
-        assert_eq!(options.first().map(|o| o.image.as_str()), Some("Imgur"));
-        assert_eq!(selected, Some(0));
-        assert!(options.iter().all(|o| o.image != "CustomImageUploader" && o.file.as_deref() != Some("CustomFileUploader")));
-        assert!(!options.iter().any(|o| o.file.is_none() && o.image == "FileUploader"));
-        let files: Vec<_> = options.iter().filter_map(|o| o.file.as_deref()).collect();
-        // Dropbox needs an authorized account, so it isn't listed.
-        assert!(!files.contains(&"Dropbox"));
+        // img.fish works with default file_id_length; Amazon S3 needs credentials.
+        let fish_idx = options.iter().position(|o| o.file.as_deref() == Some("ImgFish")).unwrap();
+        assert_eq!(selected, Some(fish_idx));
+        assert!(!options.iter().any(|o| o.file.as_deref() == Some("AmazonS3")));
 
-        config.custom_uploaders_list.push(sharex_uploaders::custom::CustomUploaderItem { name: "Local".into(), ..Default::default() });
-        task.image_destination = "FileUploader".into();
-        task.image_file_destination = "CustomFileUploader".into();
+        config.amazon_s3_settings.access_key_id = Some("AKIA".into());
+        config.amazon_s3_settings.secret_access_key = Some("SECRET".into());
+        config.amazon_s3_settings.bucket = Some("shots".into());
+        config.amazon_s3_settings.region = Some("us-east-1".into());
+        task.image_file_destination = "AmazonS3".into();
         let (options, selected) = destination_options(&task, &config);
-        let custom_image = options.iter().find(|o| o.image == "CustomImageUploader").unwrap();
-        assert_eq!(custom_image.label, "Custom [Local]");
-        let custom_file = options.iter().position(|o| o.file.as_deref() == Some("CustomFileUploader")).unwrap();
-        assert_eq!(selected, Some(custom_file));
-        assert_eq!(options[custom_file].label, "Custom [Local]");
+        let s3_idx = options.iter().position(|o| o.file.as_deref() == Some("AmazonS3")).unwrap();
+        assert_eq!(selected, Some(s3_idx));
+        assert_eq!(options[s3_idx].label, "Amazon S3");
     }
 
     #[test]

@@ -352,15 +352,13 @@ mod tests {
         std::fs::write(paths.application_config_file(), r#"{"ApplicationVersion":"16.0.0","CheckPreReleaseUpdates":true}"#).unwrap();
         std::fs::write(
             paths.uploaders_config_file("", false),
-            r#"{"CustomUploadersList":[{"Version":"13.0.0","Name":"Old","DestinationType":"ImageUploader","RequestURL":"https://example.com/up?key=1","URL":"$json:url$"}]}"#,
+            r#"{"AmazonS3Settings":{"Bucket":"legacy-shots"},"LegacyRemovedUploader":{"Enabled":true}}"#,
         )
         .unwrap();
 
         let state = AppState::load(paths);
         assert_eq!(state.config.update_channel, sharex_core::enums::UpdateChannel::PreRelease);
-        let item = &state.uploaders.custom_uploaders_list[0];
-        assert_eq!(item.request_url, "https://example.com/up");
-        assert_eq!(item.url, "{json:url}");
+        assert_eq!(state.uploaders.amazon_s3_settings.bucket.as_deref(), Some("legacy-shots"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

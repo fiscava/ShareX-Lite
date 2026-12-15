@@ -750,9 +750,7 @@ pub(crate) mod tests {
         let edit = arguments(&command(shell_menu_entry(ShellMenu::ImageEditor, &app, "Edit")), &image);
         assert_eq!(edit, vec!["-ImageEditor".to_string(), image.display().to_string()]);
 
-        // Opening a `.sxcu` or `.sxie` file imports it.
-        let sxcu = StartOptions::parse(arguments(&command(file_type_entry(FileType::CustomUploader, &app)), &uploader));
-        assert_eq!(sxcu.custom_uploaders, vec![uploader.clone()]);
+        // Opening a `.sxie` file imports it.
         let sxie = StartOptions::parse(arguments(&command(file_type_entry(FileType::ImageEffect, &app)), &effect));
         assert_eq!(sxie.image_effects, vec![effect.clone()]);
 

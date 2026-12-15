@@ -494,7 +494,7 @@ mod tests {
             ("malformed", vec![("ApplicationConfig.json", "{\"ShowTray\":")]),
             ("newer", vec![("ApplicationConfig.json", "{\"ApplicationVersion\":\"99.0.0\"}")]),
             ("wrong uploaders", vec![("ApplicationConfig.json", "{}"), ("UploadersConfig.json", "[1]")]),
-            ("typed uploaders", vec![("ApplicationConfig.json", "{}"), ("UploadersConfig.json", r#"{"CustomUploadersList":5}"#)]),
+            ("typed uploaders", vec![("ApplicationConfig.json", "{}"), ("UploadersConfig.json", r#"{"AmazonS3Settings":5}"#)]),
             ("no settings", vec![("History.db", "x")]),
         ] {
             let file = dir.join(format!("{label}.sxb"));
@@ -548,15 +548,15 @@ mod tests {
                 ),
                 (
                     "UploadersConfig.json",
-                    r#"{"ApplicationVersion":"22.5.0","GistOAuth2Info":{"Client_ID":"id","Client_Secret":"s","Token":{"access_token":"gho_x","refresh_token":null}}}"#,
+                    r#"{"ApplicationVersion":"22.5.0","AmazonS3Settings":{"Bucket":"shots","Endpoint":null},"ImgFishSettings":{"APIKey":null,"FileIDLength":12}}"#,
                 ),
             ],
         );
         import(&mut current, &file, &MemorySecretStore::new()).unwrap();
         assert!(!current.config.show_tray);
         assert_eq!(current.hotkeys.hotkeys.len(), 1);
-        let token = current.uploaders.gist_oauth2_info.as_ref().and_then(|i| i.token.as_ref()).unwrap();
-        assert_eq!(token.access_token, "gho_x");
+        assert_eq!(current.uploaders.amazon_s3_settings.bucket.as_deref(), Some("shots"));
+        assert_eq!(current.uploaders.img_fish_settings.file_id_length, 12);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -861,10 +861,9 @@ mod tests {
     fn the_exported_uploaders_file_keeps_the_legacy_accounts_but_routes_carry_no_credentials() {
         let dir = temp_dir("secrets");
         let mut current = state(&dir, true);
-        current.uploaders.imgur_oauth2_info = Some(sharex_uploaders::oauth::OAuth2Info { client_id: "id".into(), client_secret: "legacy-secret".into(), ..Default::default() });
+        current.uploaders.amazon_s3_settings.secret_access_key = Some("legacy-secret".into());
         let entries = export_entries(&current).unwrap();
         let text = |name: &str| String::from_utf8(entries.iter().find(|(n, _)| n == name).unwrap().1.clone()).unwrap();
-        // As C# ShareX writes `UploadersConfig.json` (SC-01); the sealed instances' secrets are not in any file.
         assert!(text("UploadersConfig.json").contains("legacy-secret"));
         assert!(!text("FileTypeRoutes.json").contains("legacy-secret"));
         let _ = std::fs::remove_dir_all(dir);

@@ -12,11 +12,6 @@ pub(crate) fn backup_types() -> Vec<FileType> {
     vec![FileType::new(tr(m::ApplicationSettingsWindow_ShareXBackup), &["sxb"])]
 }
 
-/// The custom uploaders to import (`*.sxcu`).
-pub(crate) fn custom_uploader_types() -> Vec<FileType> {
-    vec![FileType::new(tr(m::CustomUploaderSettingsWindow_CustomUploaderFileType), &["sxcu"])]
-}
-
 /// The FFmpeg executable (`*.exe`).
 pub(crate) fn ffmpeg_types() -> Vec<FileType> {
     // The Windows binary is `ffmpeg.exe`; elsewhere it has no extension, so every file is offered.
@@ -61,7 +56,6 @@ mod tests {
     fn the_single_format_pickers_list_only_their_format() {
         assert_eq!(pattern(&backup_types(), 0), "*.sxb");
         assert_eq!(backup_types().len(), 1);
-        assert_eq!(pattern(&custom_uploader_types(), 0), "*.sxcu");
         // The ffmpeg binary is `ffmpeg.exe` on Windows; elsewhere it has no extension, so every file is offered.
         if cfg!(windows) {
             assert_eq!(pattern(&ffmpeg_types(), 0), "*.exe");

@@ -23,7 +23,6 @@ fn windows() -> Vec<Opener> {
         ("hotkey settings", crate::hotkey_settings::open),
         ("application settings", crate::app_settings::open),
         ("destination settings", crate::destination_settings::open),
-        ("custom uploader settings", crate::custom_uploader_settings::open),
         ("quick task menu editor", crate::quick_task_menu_editor::open),
         ("main window", |cx| {
             let _ = crate::main_window::open(cx);

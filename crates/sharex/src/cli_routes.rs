@@ -109,9 +109,7 @@ fn run_instance(args: &[String], uploaders: &UploadersConfig, store: &RouteStore
                 return 1;
             }
             let uploader_raw = &args[1];
-            let uploader_id = if uploader_raw.eq_ignore_ascii_case("CustomUploader") {
-                "CustomUploader".to_string()
-            } else if let Some(svc) = UploaderService::from_identifier(uploader_raw) {
+            let uploader_id = if let Some(svc) = UploaderService::from_identifier(uploader_raw) {
                 svc.identifier().to_string()
             } else {
                 eprintln!("Unknown uploader type '{uploader_raw}'.");
@@ -496,9 +494,6 @@ fn run_upload(args: &[String], paths: &AppPaths, app_config: &ApplicationConfig,
         &file_name,
         &interaction,
     );
-    if let Some(refreshed) = &result.refreshed_oauth {
-        store_refreshed_oauth(paths, app_config, refreshed);
-    }
     if !result.errors.is_empty() {
         if !result.error_title.is_empty() {
             eprintln!("{}\n", result.error_title);
@@ -511,26 +506,6 @@ fn run_upload(args: &[String], paths: &AppPaths, app_config: &ApplicationConfig,
         println!("{out}");
     }
     0
-}
-
-/// Saves a token a built-in uploader refreshed (#1799): the settings are read again, so whatever changed on disk
-/// during the upload stays, and the token goes in only while the account still holds the one the upload started from.
-///
-/// The file is locked while it is read and written, so that the app cannot write it in between, and what the app wrote
-/// in the meantime is merged in: the file never ends up pointing at a secret store entry that is gone (#1817).
-fn store_refreshed_oauth(paths: &AppPaths, app_config: &ApplicationConfig, refreshed: &sharex_uploaders::oauth::RefreshedOAuth) {
-    if paths.sandbox {
-        return;
-    }
-    let backup = paths.backup_folder();
-    let path = paths.uploaders_config_file_for(app_config);
-    let saved = sharex_uploaders::edit_uploaders_config(&path, Some(&backup), |current, report| {
-        // Settings that came from a backup or the defaults are not written over a file that could not be read.
-        report.unreadable.is_none() && refreshed.store_into(current)
-    });
-    if let Err(e) = saved {
-        eprintln!("Warning: saving the refreshed sign-in failed: {e:#}");
-    }
 }
 
 fn explain_file(

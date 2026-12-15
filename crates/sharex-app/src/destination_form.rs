@@ -1313,47 +1313,40 @@ mod tests {
     #[test]
     fn uploader_schema_assigns_choice_combos_and_round_trips_edits() {
         let cfg = sharex_uploaders::UploadersConfig::default();
-        let base = sharex_uploaders::instances::snapshot_settings_from_config("Imgur", &cfg);
-        let (fields, unsupported) = form_fields_for_uploader(&base, "Imgur");
+        let base = sharex_uploaders::instances::snapshot_settings_from_config("AmazonS3", &cfg);
+        let (fields, unsupported) = form_fields_for_uploader(&base, "AmazonS3");
         assert!(unsupported.is_empty(), "{unsupported:?}");
-        let acct = fields.iter().find(|f| f.key == "ImgurAccountType").expect("ImgurAccountType");
-        assert!(matches!(acct.kind, FieldKind::Choice(c) if c.type_name == "AccountType"));
-        assert_eq!(acct.label, "Account Type");
-        let thumb = fields.iter().find(|f| f.key == "ImgurThumbnailType").expect("ImgurThumbnailType");
-        assert!(matches!(thumb.kind, FieldKind::Choice(c) if c.type_name == "ImgurThumbnailType"));
-        assert!(!fields.iter().any(|f| f.key == "ImgurOAuth2Info"));
+        let storage_class = fields.iter().find(|f| f.key == "StorageClass").expect("StorageClass");
+        assert!(matches!(storage_class.kind, FieldKind::Choice(c) if c.type_name == "AmazonS3StorageClass"));
+        let secret = fields.iter().find(|f| f.key == "SecretAccessKey").expect("SecretAccessKey");
+        assert_eq!(secret.kind, FieldKind::Secret);
 
         // Untouched form leaves settings identical.
         let mut raw = raw_of_all(&fields);
         assert_eq!(apply_form(&base, &fields, &raw).unwrap(), base);
 
         // Selecting a new enum choice updates only that key.
-        let idx = fields.iter().position(|f| f.key == "ImgurAccountType").unwrap();
-        raw[idx] = RawInput::Text("User".into());
+        let idx = fields.iter().position(|f| f.key == "StorageClass").unwrap();
+        raw[idx] = RawInput::Text("StandardInfrequentAccess".into());
         let updated = apply_form(&base, &fields, &raw).unwrap();
-        assert_eq!(updated["ImgurAccountType"], json!("User"));
-        assert_eq!(updated["ImgurThumbnailType"], base["ImgurThumbnailType"]);
+        assert_eq!(updated["StorageClass"], json!("StandardInfrequentAccess"));
+        assert_eq!(updated["Bucket"], base["Bucket"]);
     }
 
     #[test]
-    fn pastebin_and_privatebin_whole_struct_uploaders_expose_choices_and_secrets() {
+    fn imgfish_whole_struct_uploader_exposes_fields_and_secret() {
         let cfg = sharex_uploaders::UploadersConfig::default();
-        for (uploader, choice_key, secret_key) in [
-            ("Pastebin", "Exposure", "Password"),
-            ("PrivateBin", "Format", "PastePassword"),
-        ] {
-            let base = sharex_uploaders::instances::snapshot_settings_from_config(uploader, &cfg);
-            let (fields, unsupported) = form_fields_for_uploader(&base, uploader);
-            assert!(unsupported.is_empty(), "{uploader}: {unsupported:?}");
-            let choice = fields.iter().find(|f| f.key == choice_key).unwrap_or_else(|| panic!("{uploader}: missing {choice_key}"));
-            assert!(matches!(choice.kind, FieldKind::Choice(_)), "{uploader}.{choice_key}: {:?}", choice.kind);
-            let secret = fields.iter().find(|f| f.key == secret_key).unwrap_or_else(|| panic!("{uploader}: missing expected secret field"));
-            assert_eq!(secret.kind, FieldKind::Secret, "{uploader}: expected FieldKind::Secret");
-        }
+        let base = sharex_uploaders::instances::snapshot_settings_from_config("ImgFish", &cfg);
+        let (fields, unsupported) = form_fields_for_uploader(&base, "ImgFish");
+        assert!(unsupported.is_empty(), "{unsupported:?}");
+        let len = fields.iter().find(|f| f.key == "FileIDLength").expect("FileIDLength");
+        assert_eq!(len.kind, FieldKind::Integer);
+        let secret = fields.iter().find(|f| f.key == "APIKey").expect("APIKey");
+        assert_eq!(secret.kind, FieldKind::Secret);
     }
 
     #[test]
-    fn nested_struct_fields_round_trip_and_preserve_sealed_secrets() {
+    fn s3_form_round_trips_and_preserves_sealed_secrets() {
         use sharex_uploaders::instance_secrets::{
             SEALED_MARKER, has_inline_secrets, load_instance_secrets, seal_instance,
         };
@@ -1362,91 +1355,70 @@ mod tests {
 
         let store = MemorySecretStore::new();
         let mut inst = DestinationInstance {
-            id: "chev-1".into(),
-            name: "My Chevereto".into(),
-            uploader: "Chevereto".into(),
+            id: "s3-1".into(),
+            name: "My S3".into(),
+            uploader: "AmazonS3".into(),
             accepts: vec![PremadeFileType::Images],
             settings: json!({
-                "CheveretoUploader": {
-                    "UploadURL": "https://img.example.com/api/1/upload",
-                    "APIKey": "super-secret-api-key"
-                },
-                "CheveretoDirectURL": true
+                "AccessKeyID": "AKIAEXAMPLE",
+                "SecretAccessKey": "super-secret-s3-key",
+                "Endpoint": "s3.amazonaws.com",
+                "Region": "us-east-1",
+                "Bucket": "my-bucket",
+                "UsePathStyle": true
             }),
             secret_ref: None,
         };
         seal_instance(&store, &mut inst, None).unwrap();
         assert!(!has_inline_secrets(&inst.settings));
-        assert_eq!(inst.settings["CheveretoUploader"]["APIKey"], json!(SEALED_MARKER));
+        assert_eq!(inst.settings["SecretAccessKey"], json!(SEALED_MARKER));
 
-        // Form exposes nested CheveretoUploader fields with APIKey masked as Secret.
-        let (fields, unsupported) = form_fields_for_uploader(&inst.settings, "Chevereto");
+        let (fields, unsupported) = form_fields_for_uploader(&inst.settings, "AmazonS3");
         assert!(unsupported.is_empty(), "{unsupported:?}");
-        let url_idx = fields.iter().position(|f| f.key == "CheveretoUploader.UploadURL").unwrap();
-        let key_idx = fields.iter().position(|f| f.key == "CheveretoUploader.APIKey").unwrap();
-        let direct_idx = fields.iter().position(|f| f.key == "CheveretoDirectURL").unwrap();
-        assert_eq!(fields[key_idx].kind, FieldKind::Secret);
+        let bucket_idx = fields.iter().position(|f| f.key == "Bucket").unwrap();
+        let secret_idx = fields.iter().position(|f| f.key == "SecretAccessKey").unwrap();
+        let path_style_idx = fields.iter().position(|f| f.key == "UsePathStyle").unwrap();
+        assert_eq!(fields[secret_idx].kind, FieldKind::Secret);
 
-        // Edit only UploadURL and DirectURL; leave sealed APIKey untouched.
+        // Edit only Bucket and UsePathStyle; leave sealed SecretAccessKey untouched.
         let mut raw = raw_of_all(&fields);
         assert!(!secret_edited(&fields, &raw));
-        raw[url_idx] = RawInput::Text("https://new.example.com/api/1/upload".into());
-        raw[direct_idx] = RawInput::Bool(false);
+        raw[bucket_idx] = RawInput::Text("updated-bucket".into());
+        raw[path_style_idx] = RawInput::Bool(false);
         assert!(!secret_edited(&fields, &raw));
 
         inst.settings = apply_form(&inst.settings, &fields, &raw).unwrap();
         seal_instance(&store, &mut inst, None).unwrap();
         assert!(!has_inline_secrets(&inst.settings));
-        assert_eq!(inst.settings["CheveretoUploader"]["UploadURL"], json!("https://new.example.com/api/1/upload"));
-        assert_eq!(inst.settings["CheveretoUploader"]["APIKey"], json!(SEALED_MARKER));
-        assert_eq!(inst.settings["CheveretoDirectURL"], json!(false));
+        assert_eq!(inst.settings["Bucket"], json!("updated-bucket"));
+        assert_eq!(inst.settings["SecretAccessKey"], json!(SEALED_MARKER));
+        assert_eq!(inst.settings["UsePathStyle"], json!(false));
 
-        // Stored secret is still intact in the secret store.
         let stored = load_instance_secrets(&store, inst.secret_ref.as_deref()).unwrap();
-        assert_eq!(stored.get("CheveretoUploader.APIKey").map(String::as_str), Some("super-secret-api-key"));
+        assert_eq!(stored.get("SecretAccessKey").map(String::as_str), Some("super-secret-s3-key"));
 
-        // Now replace the secret through the form and verify re-sealing updates the store without leaking to JSON.
-        let (fields2, _) = form_fields_for_uploader(&inst.settings, "Chevereto");
+        // Rotate secret through the form and verify re-sealing updates the store without leaking to JSON.
+        let (fields2, _) = form_fields_for_uploader(&inst.settings, "AmazonS3");
         let mut raw2 = raw_of_all(&fields2);
-        let key_idx2 = fields2.iter().position(|f| f.key == "CheveretoUploader.APIKey").unwrap();
-        raw2[key_idx2] = RawInput::Text("rotated-secret-key".into());
+        let secret_idx2 = fields2.iter().position(|f| f.key == "SecretAccessKey").unwrap();
+        raw2[secret_idx2] = RawInput::Text("rotated-secret-key".into());
         assert!(secret_edited(&fields2, &raw2));
         inst.settings = apply_form(&inst.settings, &fields2, &raw2).unwrap();
         seal_instance(&store, &mut inst, None).unwrap();
         assert!(!has_inline_secrets(&inst.settings));
-        assert_eq!(inst.settings["CheveretoUploader"]["APIKey"], json!(SEALED_MARKER));
+        assert_eq!(inst.settings["SecretAccessKey"], json!(SEALED_MARKER));
         let stored2 = load_instance_secrets(&store, inst.secret_ref.as_deref()).unwrap();
-        assert_eq!(stored2.get("CheveretoUploader.APIKey").map(String::as_str), Some("rotated-secret-key"));
+        assert_eq!(stored2.get("SecretAccessKey").map(String::as_str), Some("rotated-secret-key"));
     }
 
     #[test]
-    fn flickr_form_skips_oauth_info_and_keeps_it_untouched() {
-        let cfg = sharex_uploaders::UploadersConfig::default();
-        let mut base = sharex_uploaders::instances::snapshot_settings_from_config("Flickr", &cfg);
-        base["FlickrOAuthInfo"] = json!({ "ConsumerKey": "ck-123" });
-        let (fields, unsupported) = form_fields_for_uploader(&base, "Flickr");
-        assert!(unsupported.is_empty(), "{unsupported:?}");
-        assert!(!fields.iter().any(|f| f.key.contains("OAuth")));
-        let direct = fields.iter().position(|f| f.key == "DirectLink").expect("DirectLink");
-        let title = fields.iter().position(|f| f.key == "Title").expect("Title");
-        assert!(fields[title].description.is_some());
-
-        let mut raw = raw_of_all(&fields);
-        raw[direct] = RawInput::Bool(!base["DirectLink"].as_bool().unwrap_or(false));
-        raw[title] = RawInput::Text("Holiday".into());
-        let updated = apply_form(&base, &fields, &raw).unwrap();
-        assert_eq!(updated["Title"], json!("Holiday"));
-        assert_eq!(updated["FlickrOAuthInfo"], json!({ "ConsumerKey": "ck-123" }));
-    }
-
-    #[test]
-    fn custom_uploader_falls_back_to_generic_form_with_json_fallback_note() {
+    fn unknown_uploader_falls_back_to_generic_form_with_json_fallback_note() {
         let base = json!({
             "Name": "My Host",
             "RequestURL": "https://host.example/upload",
             "Headers": { "X-Test": "1" }
         });
-        let (fields, unsupported) = form_fields_for_uploader(&base, "CustomUploader");
+        let (fields, unsupported) = form_fields_for_uploader(&base, "UnknownUploader");
         assert!(fields.iter().any(|f| f.key == "Name"));
         assert!(fields.iter().any(|f| f.key == "RequestURL"));
         assert_eq!(unsupported, vec!["Headers".to_string()]);

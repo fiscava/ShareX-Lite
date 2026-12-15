@@ -10,19 +10,15 @@ pub mod actions_toolbar_editor;
 mod app_icon;
 pub mod app_settings;
 pub mod csharp_takeover;
-pub mod custom_uploader_settings;
 pub mod debug_log_window;
 pub mod destination_form;
 pub mod destination_menu_model;
-mod destination_accounts;
 mod destination_fields;
 mod destination_pages;
 pub mod destination_settings;
 // The instances and routes screens (R008), built only with `routes-ui`.
 #[cfg(feature = "routes-ui")]
 pub mod destination_routes;
-#[cfg(feature = "routes-ui")]
-mod destination_ftp_view;
 #[cfg(feature = "routes-ui")]
 mod destination_s3_view;
 #[cfg(feature = "routes-ui")]
@@ -48,10 +44,8 @@ pub mod menus;
 pub mod message_box;
 pub mod migration_report;
 pub mod notification;
-pub mod oauth_listener_window;
 pub mod pin_to_screen;
 pub mod recent_tasks;
-pub mod remote_storage_browser;
 pub(crate) mod editor_window;
 pub mod pin_to_screen_options;
 pub mod picker_types;
@@ -93,8 +87,6 @@ pub(crate) mod tray_menu;
 use gpui::App;
 use sharex_core::settings::TaskSettings;
 use sharex_core::{AppPaths, HotkeyType};
-use sharex_uploaders::custom::CustomUploaderDestinationType;
-use sharex_uploaders::CustomUploaderItem;
 use state::AppState;
 use std::path::{Path, PathBuf};
 
@@ -129,8 +121,6 @@ pub struct StartOptions {
     pub task: Option<String>,
     /// `-workflow <name>`: workflow name(s) to execute.
     pub workflows: Vec<String>,
-    /// `-CustomUploader <file.sxcu>`: `.sxcu` files to import.
-    pub custom_uploaders: Vec<PathBuf>,
     /// `-ImageEffect <file.sxie>`: `.sxie` files passed on the command line.
     pub image_effects: Vec<PathBuf>,
     /// `-NativeMessagingInput <file.json>`: `.json` native messaging files to process.
@@ -295,10 +285,6 @@ impl StartOptions {
                     if let Some(name) = cmd.parameter.as_deref().filter(|s| !s.is_empty()) {
                         o.workflows.push(name.to_string());
                     }
-                } else if cmd.check_command("CustomUploader") {
-                    if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxcu")) {
-                        o.custom_uploaders.push(PathBuf::from(p));
-                    }
                 } else if cmd.check_command("ImageEffect") {
                     if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxie")) {
                         o.image_effects.push(PathBuf::from(p));
@@ -360,147 +346,6 @@ pub fn find_cli_workflow(name: &str, state: &AppState) -> Option<TaskSettings> {
         .iter()
         .find(|h| h.task_settings.job != HotkeyType::None && h.task_settings.display_name() == name)
         .map(|h| h.task_settings.clone())
-}
-
-/// `TaskHelpers.ImportCustomUploader`'s confirmation: the destinations it would be active for (`images/texts/files/urls`),
-/// or `None` for an uploader with no destination type, which is only offered to be added.
-pub fn custom_uploader_destinations_text(dest: CustomUploaderDestinationType) -> Option<String> {
-    let mut list = Vec::new();
-    if dest.contains(CustomUploaderDestinationType::ImageUploader) {
-        list.push("images");
-    }
-    if dest.contains(CustomUploaderDestinationType::TextUploader) {
-        list.push("texts");
-    }
-    if dest.contains(CustomUploaderDestinationType::FileUploader) {
-        list.push("files");
-    }
-    if dest.contains(CustomUploaderDestinationType::URLShortener) || dest.contains(CustomUploaderDestinationType::URLSharingService) {
-        list.push("urls");
-    }
-    (!list.is_empty()).then(|| list.join("/"))
-}
-
-/// The uploader as `TaskHelpers.ImportCustomUploader`'s question names it: its name (`ToString`) followed by the host
-/// its requests go to, as in `My uploader (upload.example.com)`. The name is the file's own and says nothing about
-/// where uploads go, so the host is what tells the user that. It is left out when the name is the host already, or
-/// was made from the request URL, and when the request URL has no host. A host that is a `{...}` template is shown as
-/// it is written.
-pub fn custom_uploader_import_label(item: &CustomUploaderItem) -> String {
-    let name = item.display_name();
-    let host = request_url_host(&item.request_url);
-    if item.name.is_empty() || host.is_empty() || name.eq_ignore_ascii_case(&host) {
-        name
-    } else {
-        format!("{name} ({host})")
-    }
-}
-
-/// The host (with its port) of a custom uploader's request URL, without a user name or password, or empty when the
-/// URL has none. A URL without a scheme is taken as starting with its host. Control and text direction characters
-/// are dropped, so the host shows as the characters it is made of.
-fn request_url_host(url: &str) -> String {
-    let url = url.trim();
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority.rsplit('@').next().unwrap_or_default();
-    let is_hidden = |c: char| c.is_control() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-    host.chars().filter(|&c| !is_hidden(c)).collect::<String>().trim().to_string()
-}
-
-/// `TaskHelpers.ImportCustomUploader`: reads a `.sxcu` file and asks first, as ShareX does: "add it?" for an uploader
-/// with no destination type, else "set it as the active custom uploader for images/texts/...?" (Yes adds and
-/// activates it, No only adds it, Cancel does nothing). A file that can't be read shows the error.
-pub fn import_custom_uploader(path: &Path, cx: &mut App) {
-    use crate::message_box::{Buttons, DialogResult, Icon, MessageBox};
-    use sharex_l10n::{main as m, tr};
-    let item = match std::fs::read_to_string(path).map_err(anyhow::Error::from).and_then(|t| CustomUploaderItem::from_json(&t)) {
-        Ok(item) => item,
-        Err(e) => {
-            log::error!("importing custom uploader {} failed: {e:#}", path.display());
-            crate::message_box::show_error(format!("{e:#}"), "ShareX".into(), |_| {}, cx);
-            return;
-        }
-    };
-    let name = custom_uploader_import_label(&item);
-    let destinations = custom_uploader_destinations_text(item.destination_type);
-    let (text, buttons) = match &destinations {
-        None => (tr(m::TaskHelpers_AddCustomUploaderConfirmation).replace("{0}", &name), Buttons::YesNo),
-        Some(d) => (tr(m::TaskHelpers_SetActiveCustomUploaderConfirmation).replace("{0}", &name).replace("{1}", d), Buttons::YesNoCancel),
-    };
-    let mb = MessageBox::new(text, tr(m::TaskHelpers_CustomUploaderConfirmationTitle).to_owned(), buttons).icon(Icon::Question);
-    let path = path.to_path_buf();
-    crate::message_box::show_over_active(
-        mb,
-        move |result, _, cx| {
-            let activate = match (result, destinations.is_some()) {
-                (DialogResult::Yes, true) => true,
-                (DialogResult::No, true) | (DialogResult::Yes, false) => false,
-                _ => return,
-            };
-            let index = add_custom_uploader(item, activate, AppState::get_mut(cx));
-            log::info!("imported custom uploader #{index} from {}", path.display());
-            main_window::refresh(cx);
-        },
-        cx,
-    );
-}
-
-/// [`import_custom_uploader_into_state`] for a file, adding it as active (the tests' shortcut past the question).
-pub fn import_custom_uploader_into_state(path: &Path, state: &mut AppState) -> anyhow::Result<usize> {
-    let text = std::fs::read_to_string(path)?;
-    let item = CustomUploaderItem::from_json(&text)?;
-    Ok(add_custom_uploader(item, true, state))
-}
-
-/// Appends `item` to the custom uploaders and, with `activate`, makes it the selected custom uploader and the default
-/// task's destination for each of its types; then saves.
-pub fn add_custom_uploader(item: CustomUploaderItem, activate: bool, state: &mut AppState) -> usize {
-    let dest = item.destination_type;
-    state.uploaders.custom_uploaders_list.push(item);
-    let index = state.uploaders.custom_uploaders_list.len() - 1;
-    let idx = index as i32;
-    if !activate {
-        state.save();
-        return index;
-    }
-
-    if dest.contains(CustomUploaderDestinationType::ImageUploader) {
-        state.uploaders.custom_image_uploader_selected = idx;
-        state.config.default_task_settings.image_destination = "CustomImageUploader".into();
-    }
-    if dest.contains(CustomUploaderDestinationType::TextUploader) {
-        state.uploaders.custom_text_uploader_selected = idx;
-        state.config.default_task_settings.text_destination = "CustomTextUploader".into();
-    }
-    if dest.contains(CustomUploaderDestinationType::FileUploader) {
-        state.uploaders.custom_file_uploader_selected = idx;
-        state.config.default_task_settings.file_destination = "CustomFileUploader".into();
-    }
-    if dest.contains(CustomUploaderDestinationType::URLShortener) {
-        state.uploaders.custom_url_shortener_selected = idx;
-        state.config.default_task_settings.url_shortener_destination = "CustomURLShortener".into();
-    }
-    if dest.contains(CustomUploaderDestinationType::URLSharingService) {
-        state.uploaders.custom_url_sharing_service_selected = idx;
-        state.config.default_task_settings.url_sharing_service_destination = "CustomURLSharingService".into();
-    }
-
-    state.save();
-    index
-}
-
-fn check_custom_uploader(cmd: &CliCommand, cx: &mut App) -> bool {
-    if !cmd.check_command("CustomUploader") {
-        return false;
-    }
-    if let Some(raw) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxcu")) {
-        match resolve_cli_file_path(raw) {
-            Some(path) => import_custom_uploader(&path, cx),
-            None => log::warn!("custom uploader file not found: {raw}"),
-        }
-    }
-    true
 }
 
 fn check_cli_hotkey(cmd: &CliCommand, cx: &mut App) -> bool {
@@ -596,8 +441,7 @@ fn dispatch_native_messaging_input(input: NativeMessagingInput, task: TaskSettin
         Some(NativeMessagingJob::UploadImage(url)) => upload_jobs::upload_data_url_or_download_image(url, task, cx),
         Some(NativeMessagingJob::DownloadAndUpload(url)) => upload_jobs::download_and_upload_url(url, task, cx),
         Some(NativeMessagingJob::UploadText(text)) => upload_jobs::upload_text(text, task, false, cx),
-        Some(NativeMessagingJob::ShortenUrl(url)) => upload_jobs::shorten_url(url, task, cx),
-        None => {}
+        Some(NativeMessagingJob::ShortenUrl(_)) | None => {}
     }
 }
 
@@ -683,8 +527,7 @@ fn use_command_line_args(options: &StartOptions, cx: &mut App) {
 
     for cmd in &options.commands {
         if cmd.is_command {
-            let handled = check_custom_uploader(cmd, cx)
-                || check_cli_hotkey(cmd, cx)
+            let handled = check_cli_hotkey(cmd, cx)
                 || check_cli_workflow(cmd, cx);
             if !handled && cmd.check_command("NativeMessagingInput") {
                 // `CheckNativeMessagingInput` passes no task settings, so `-task` does not apply: always the defaults.
@@ -1223,7 +1066,6 @@ Do you want to abort the active screen recording?");
 
         assert_eq!(opts.task.as_deref(), Some("S3 Upload"));
         assert_eq!(opts.workflows, vec!["Capture Region".to_string()]);
-        assert_eq!(opts.custom_uploaders, vec![PathBuf::from("my.SXCU")]);
         assert_eq!(opts.image_effects, vec![PathBuf::from("blur.sxie")]);
         assert_eq!(opts.native_messaging_inputs, vec![PathBuf::from("payload.JSON")]);
     }
@@ -1312,97 +1154,6 @@ Do you want to abort the active screen recording?");
         assert_eq!(wf.image_destination, "AmazonS3");
 
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn import_custom_uploader_updates_destinations_and_saves() {
-        let dir = temp_dir("sxcu-import");
-        let mut state = AppState::load(AppPaths { personal_folder: dir.clone(), portable: false, sandbox: false });
-        state.paths.create_folders(&state.screenshots_folder());
-
-        // Pre-populate one uploader so the imported index is 1.
-        state.uploaders.custom_uploaders_list.push(CustomUploaderItem::new());
-
-        let sxcu_path = dir.join("multi.sxcu");
-        let sxcu_json = r#"{
-  "Version": "15.0.0",
-  "Name": "MultiCustom",
-  "DestinationType": "ImageUploader, TextUploader, FileUploader, URLShortener, URLSharingService",
-  "RequestMethod": "POST",
-  "RequestURL": "https://example.com/upload",
-  "Body": "MultipartFormData",
-  "FileFormName": "file",
-  "URL": "{json:url}"
-}"#;
-        std::fs::write(&sxcu_path, sxcu_json).unwrap();
-
-        let idx = import_custom_uploader_into_state(&sxcu_path, &mut state).unwrap();
-        assert_eq!(idx, 1);
-        assert_eq!(state.uploaders.custom_uploaders_list.len(), 2);
-        assert_eq!(state.uploaders.custom_uploaders_list[1].name, "MultiCustom");
-        assert_eq!(state.uploaders.custom_image_uploader_selected, 1);
-        assert_eq!(state.uploaders.custom_text_uploader_selected, 1);
-        assert_eq!(state.uploaders.custom_file_uploader_selected, 1);
-        assert_eq!(state.uploaders.custom_url_shortener_selected, 1);
-        assert_eq!(state.uploaders.custom_url_sharing_service_selected, 1);
-        assert_eq!(state.config.default_task_settings.image_destination, "CustomImageUploader");
-        assert_eq!(state.config.default_task_settings.text_destination, "CustomTextUploader");
-        assert_eq!(state.config.default_task_settings.file_destination, "CustomFileUploader");
-        assert_eq!(state.config.default_task_settings.url_shortener_destination, "CustomURLShortener");
-        assert_eq!(state.config.default_task_settings.url_sharing_service_destination, "CustomURLSharingService");
-
-        // Verify settings were saved to disk and reload cleanly.
-        let reloaded = AppState::load(AppPaths { personal_folder: dir.clone(), portable: false, sandbox: false });
-        assert_eq!(reloaded.uploaders.custom_uploaders_list.len(), 2);
-        assert_eq!(reloaded.uploaders.custom_image_uploader_selected, 1);
-        assert_eq!(reloaded.config.default_task_settings.image_destination, "CustomImageUploader");
-
-        // DestinationType::None appends without overwriting active selections/destinations.
-        let none_path = dir.join("none.sxcu");
-        std::fs::write(
-            &none_path,
-            r#"{"Version":"15.0.0","Name":"Inactive","RequestURL":"https://example.com/idle"}"#,
-        )
-        .unwrap();
-        let idx2 = import_custom_uploader_into_state(&none_path, &mut state).unwrap();
-        assert_eq!(idx2, 2);
-        assert_eq!(state.uploaders.custom_image_uploader_selected, 1);
-        assert_eq!(state.config.default_task_settings.image_destination, "CustomImageUploader");
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_import_question_names_the_upload_host() {
-        let label = |name: &str, request_url: &str| {
-            custom_uploader_import_label(&CustomUploaderItem { name: name.into(), request_url: request_url.into(), ..Default::default() })
-        };
-        assert_eq!(label("My uploader", "https://upload.example.com/api/upload?key=1"), "My uploader (upload.example.com)");
-        assert_eq!(label("My uploader", "https://user:secret@upload.example.com:8443/"), "My uploader (upload.example.com:8443)");
-        assert_eq!(label("My uploader", "upload.example.com/api"), "My uploader (upload.example.com)");
-        // A templated host is shown as it is written.
-        assert_eq!(label("My uploader", "https://{json:servers[0]}.example.com/upload"), "My uploader ({json:servers[0]}.example.com)");
-        // The name already is the host.
-        assert_eq!(label("Upload.Example.com", "https://upload.example.com/"), "Upload.Example.com");
-        // A name that only looks like a host still gets the real one.
-        assert_eq!(label("example.com", "https://example.co/"), "example.com (example.co)");
-        // No name: the name is made from the URL already (`ToString`).
-        assert_eq!(label("", "https://www.example.com/upload"), "example.com");
-        assert_eq!(label("", ""), "Name");
-        // No host to show.
-        assert_eq!(label("My uploader", ""), "My uploader");
-        assert_eq!(label("My uploader", "https:///upload"), "My uploader");
-        assert_eq!(label("My uploader", "  {input}  "), "My uploader ({input})");
-        // Characters that would hide or reorder the host are dropped.
-        assert_eq!(label("My uploader", "https://exa\u{202E}mple.com\r\n/"), "My uploader (example.com)");
-    }
-
-    #[test]
-    fn the_import_question_names_the_destinations() {
-        use CustomUploaderDestinationType as D;
-        assert_eq!(custom_uploader_destinations_text(D::ImageUploader), Some("images".into()));
-        assert_eq!(custom_uploader_destinations_text(D::ImageUploader | D::FileUploader | D::URLShortener | D::URLSharingService), Some("images/files/urls".into()));
-        assert_eq!(custom_uploader_destinations_text(D::None), None);
     }
 
     #[test]

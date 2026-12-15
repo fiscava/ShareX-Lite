@@ -12,7 +12,6 @@
 use crate::tool_style::{card, card_title};
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
-use crate::destination_ftp_view::{self as ftp_view, FtpCombo, FtpHooks, TestRequest, TestUi};
 use crate::destination_s3_view::{self as s3_view, S3Combo, S3Hooks};
 use crate::destination_settings_form_view::SettingsForm;
 use crate::state::AppState;
@@ -36,21 +35,12 @@ use sharex_uploaders::instances::{
     self, CustomFileType, DestinationInstance, FileTypeRef, MigrationReport, PremadeFileType, migrate_from_legacy,
 };
 use sharex_uploaders::routes::{
-    CUSTOM_TARGET_PREFIX, FileTypeRouteTable, INSTANCE_TARGET_PREFIX, RouteOutcome, RouteSource, RouteTarget,
+    FileTypeRouteTable, INSTANCE_TARGET_PREFIX, RouteOutcome, RouteSource, RouteTarget,
     normalize_extension, resolve_upload_route_for_task,
 };
-use sharex_uploaders::instance_oauth::{self, SignedIn};
-use sharex_uploaders::{DataKind, Destinations, Job, UploaderService, UploadersConfig};
+use sharex_uploaders::{DataKind, Destinations, UploaderService, UploadersConfig};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 use sharex_ui::text_undo::SetText as _;
-
-/// How long a browser sign-in waits for the provider's redirect before it gives up.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(180);
-/// How long a pasted-code sign-in waits for the user to paste the code before it is dropped.
-const PASTE_CODE_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// The tabs, in the order a destination is set up: add the instances, route file types to them, then override single
 /// extensions. Migration from the legacy settings is a one-off, so it has a tab of its own at the end.
@@ -91,39 +81,7 @@ enum OpenCombo {
     RemoveReplacement,
     S3Endpoints,
     S3StorageClass,
-    FtpProtocol,
-    FtpBrowserProtocol,
-    FtpEncryption,
     FormChoice(usize),
-}
-
-#[derive(Clone)]
-enum PendingSignIn {
-    OAuth2(Box<instance_oauth::PendingCode>),
-    OAuth1(Box<instance_oauth::PendingOAuth1>),
-}
-
-impl PendingSignIn {
-    fn url(&self) -> &str {
-        match self {
-            Self::OAuth2(p) => &p.url,
-            Self::OAuth1(p) => &p.url,
-        }
-    }
-}
-
-enum CompletedSignIn {
-    OAuth2(SignedIn),
-    OAuth1(instance_oauth::SignedInOAuth1),
-}
-
-impl CompletedSignIn {
-    fn who(&self) -> &str {
-        match self {
-            Self::OAuth2(s) => &s.who,
-            Self::OAuth1(s) => &s.who,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,38 +121,8 @@ pub struct DestinationSettingsWindow {
     json_view: bool,
     replacement_inst_id: Option<String>,
     migration_preview: Option<MigrationReport>,
-    /// A browser sign-in in progress: the instance and the flag that cancels it.
-    sign_in: Option<(String, Arc<AtomicBool>)>,
-    /// A pasted-code sign-in that opened the browser and waits for the user to paste the code: the instance and the
-    /// pending sign-in. Nothing is stored until the code is accepted; Cancel or the wait limit drops it.
-    pending_code: Option<(String, PendingSignIn)>,
-    /// Counts pasted-code sign-ins started, so a timer only ever drops the sign-in it was started for.
-    pending_nonce: u64,
-    /// Set when the wait limit passed while a code was being checked: a failed check then drops the sign-in.
-    pending_expired: bool,
-    /// Where the user pastes the code of a pasted-code sign-in.
-    code_input: Entity<InputState>,
-    /// Whether the selected instance has a stored account, read once per selection (not per render).
-    account_cache: Option<(String, bool)>,
-    /// An FTP Test connection in progress (on its own thread): which run it is and the flag that cancels it.
-    ftp_test: Option<(u64, Arc<AtomicBool>)>,
-    /// Counts FTP tests started, so a result only lands for the test it belongs to.
-    ftp_test_nonce: u64,
-    /// The last FTP test's result line (whether it worked, and the line), for the selected instance.
-    ftp_test_result: Option<(bool, String)>,
-    /// The form's edit stamp when that result arrived: a different stamp means the form was edited since.
-    ftp_test_stamp: u64,
 
     _subs: Vec<Subscription>,
-}
-
-impl Drop for DestinationSettingsWindow {
-    fn drop(&mut self) {
-        if let Some((_, cancel)) = &self.sign_in {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        self.cancel_ftp_test();
-    }
 }
 
 #[derive(Default)]
@@ -280,8 +208,8 @@ pub(crate) fn parse_extension_list(raw: &str) -> Result<Vec<String>, String> {
 }
 
 /// Builds the ordered list of selectable targets for extension overrides:
-/// named `#8868` instances first, then built-in uploaders, then legacy custom uploaders.
-pub(crate) fn build_target_options(table: &FileTypeRouteTable, uploaders: &UploadersConfig) -> Vec<TargetOption> {
+/// named instances first, then built-in uploaders (Amazon S3 and img.fish).
+pub(crate) fn build_target_options(table: &FileTypeRouteTable, _uploaders: &UploadersConfig) -> Vec<TargetOption> {
     let mut options = Vec::new();
     for inst in &table.instances {
         let svc_label = UploaderService::from_identifier(&inst.uploader)
@@ -306,19 +234,6 @@ pub(crate) fn build_target_options(table: &FileTypeRouteTable, uploaders: &Uploa
             });
         }
     }
-    for item in &uploaders.custom_uploaders_list {
-        let name = item.display_name();
-        if name.trim().is_empty() {
-            continue;
-        }
-        let key = format!("{CUSTOM_TARGET_PREFIX}{name}");
-        if !options.iter().any(|o| o.key.eq_ignore_ascii_case(&key)) {
-            options.push(TargetOption {
-                key,
-                label: format!("Custom: {name}"),
-            });
-        }
-    }
     options
 }
 
@@ -334,9 +249,6 @@ fn build_uploader_kind_options() -> Vec<UploaderKindOption> {
             };
             out.push(UploaderKindOption { id, label: format!("{} [{kind}]", svc.service_name()) });
         }
-    }
-    if !out.iter().any(|o| o.id.eq_ignore_ascii_case("CustomUploader")) {
-        out.push(UploaderKindOption { id: "CustomUploader".into(), label: "Custom uploader [All]".into() });
     }
     out
 }
@@ -430,14 +342,13 @@ impl DestinationSettingsWindow {
         let custom_exts_input = make_input("", false, window, cx, &mut subs);
         let new_inst_name_input = make_input("", false, window, cx, &mut subs);
         let rename_input = make_input("", false, window, cx, &mut subs);
-        let code_input = make_input("", false, window, cx, &mut subs);
         let settings_json_input = cx.new(|cx| sharex_ui::scroll_bar::text_area(TextareaState::new(window, cx).default_value("{}".to_string())));
 
         let (initial_target, first_inst_id, first_inst_name, first_inst_json, first_inst_uploader) = {
             let state = AppState::get(cx);
             let table = state.routes.snapshot();
             let options = build_target_options(&table, &state.uploaders);
-            let target = options.first().map(|o| o.key.clone()).unwrap_or_else(|| "Dropbox".into());
+            let target = options.first().map(|o| o.key.clone()).unwrap_or_else(|| "AmazonS3".into());
             let first = table.instances.first();
             (
                 target,
@@ -499,16 +410,6 @@ impl DestinationSettingsWindow {
             json_view,
             replacement_inst_id: None,
             migration_preview: None,
-            sign_in: None,
-            pending_code: None,
-            pending_nonce: 0,
-            pending_expired: false,
-            code_input,
-            account_cache: None,
-            ftp_test: None,
-            ftp_test_nonce: 0,
-            ftp_test_result: None,
-            ftp_test_stamp: 0,
             _subs: subs,
         }
     }
@@ -520,10 +421,6 @@ impl DestinationSettingsWindow {
 
     fn select_instance(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.selected_instance_id = id.clone();
-        self.account_cache = None;
-        // A test of another instance, or of the form as it was before this rebuild, never reports into the new one.
-        self.cancel_ftp_test();
-        self.ftp_test_result = None;
         self.replacement_inst_id = None;
         self.open_combo = None;
         let table = AppState::get(cx).routes.snapshot();
@@ -635,71 +532,6 @@ impl DestinationSettingsWindow {
         if let Some(id) = self.selected_instance_id.clone() {
             self.select_instance(Some(id), window, cx);
         }
-    }
-
-    /// Cancels a running FTP test and forgets it, so its result is ignored when it arrives.
-    fn cancel_ftp_test(&mut self) {
-        if let Some((_, cancel)) = self.ftp_test.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }
-
-    /// Test connection on the FTP page: connects with the account as edited now (unapplied edits included), on a
-    /// background thread. A typed password stays in memory and goes to the thread; a sealed one is read from the
-    /// secret store on that thread, only for the stored host, port, user name and protocol.
-    fn start_ftp_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ftp_test.is_some() {
-            return;
-        }
-        let Some(id) = self.selected_instance_id.clone() else { return };
-        let Some(form) = &self.form else { return };
-        let fail = |this: &mut Self, msg: String, cx: &mut Context<Self>| {
-            this.ftp_test_stamp = this.form.as_ref().map_or(0, |f| f.edit_stamp(cx));
-            this.ftp_test_result = Some((false, msg));
-            cx.notify();
-        };
-        let edited = match form.edited_settings(cx) {
-            Ok(v) => v,
-            Err(e) => return fail(self, e, cx),
-        };
-        let stamp = form.edit_stamp(cx);
-        let (stored, base, known_hosts, store) = {
-            let state = AppState::get(cx);
-            (
-                state.routes.snapshot().instance_by_id(&id).cloned(),
-                state.uploaders.clone(),
-                state.paths.sftp_known_hosts_file(),
-                state.secrets.clone(),
-            )
-        };
-        let Some(stored) = stored else { return };
-        let request = match TestRequest::new(&stored, edited, base, known_hosts) {
-            Ok(r) => r,
-            Err(e) => return fail(self, e, cx),
-        };
-        if let Err(e) = ftp_view::precheck(&request.account, &request.known_hosts) {
-            return fail(self, e, cx);
-        }
-        self.ftp_test_nonce += 1;
-        let nonce = self.ftp_test_nonce;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.ftp_test = Some((nonce, cancel.clone()));
-        self.ftp_test_result = None;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let (ok, line) = sharex_ui::large_stack::spawn("ftp-test", move || ftp_view::run_test(request, store.as_ref(), cancel))
-                .await
-                .unwrap_or_else(|e| (false, e.to_string()));
-            let _ = this.update_in(cx, |this, _, cx| {
-                if this.ftp_test.as_ref().is_some_and(|(n, _)| *n == nonce) {
-                    this.ftp_test = None;
-                    this.ftp_test_stamp = stamp;
-                    this.ftp_test_result = Some((ok, line));
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     // ---- Extension routes tab actions ----
@@ -950,16 +782,9 @@ impl DestinationSettingsWindow {
             // Credentials typed in the editor go to the secret store; unchanged ones stay as they are.
             sharex_uploaders::instances::seal_instance(secrets.as_ref(), &mut candidate, None)
                 .map_err(|e| format!("The credentials of '{name}' could not be stored securely: {e}"))?;
-            let dropped = ftp_view::is_ftp(&candidate.uploader) && ftp_view::sealed_secret_dropped(&parsed, &candidate.settings);
             *inst = candidate;
-            let mut msg = format!("Saved settings for '{name}'.");
-            if dropped {
-                msg.push(' ');
-                msg.push_str(tr(m::DestinationSettingsFtp_SecretCleared));
-            }
-            Ok::<String, String>(msg)
+            Ok::<String, String>(format!("Saved settings for '{name}'."))
         });
-        self.account_cache = None;
         match res {
             Ok(msg) => {
                 self.set_status(StatusKind::Success, msg, cx);
@@ -970,307 +795,6 @@ impl DestinationSettingsWindow {
                 false
             }
         }
-    }
-
-    /// Starts the browser sign-in of the selected OAuth 2.0 or OAuth 1.0a instance. The wait runs on the background
-    /// executor, so a closed browser tab never blocks the window: it ends on the timeout or on Cancel.
-    fn start_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_instance_id.clone() else { return };
-        if self.sign_in.is_some() {
-            return;
-        }
-        let table = AppState::get(cx).routes.snapshot();
-        let Some(inst) = table.instance_by_id(&id).cloned() else { return };
-        if instance_oauth::is_oauth1_uploader(&inst.uploader) {
-            let (secrets, legacy) = {
-                let state = AppState::get(cx);
-                let legacy = instance_oauth::legacy_oauth1_consumer_for(&inst.uploader, &state.uploaders);
-                // Else ShareX's own key, which C# signs every account in with.
-                let built_in = || sharex_uploaders::api_keys::oauth1_consumer(&inst.uploader).map(|(k, s)| (k.to_string(), s.to_string()));
-                (state.secrets.clone(), legacy.or_else(built_in))
-            };
-            let consumer = match instance_oauth::resolve_oauth1_consumer(secrets.as_ref(), &inst, legacy) {
-                Ok(consumer) => consumer,
-                Err(e) => return self.set_status(StatusKind::Error, e, cx),
-            };
-            self.pending_code = None;
-            let job = Job::default();
-            self.sign_in = Some((id.clone(), job.cancel.clone()));
-            self.set_status(StatusKind::Info, format!("Requesting authorization URL for '{}'...", inst.name), cx);
-            let uploader = inst.uploader.clone();
-            let inst_for_cb = inst.clone();
-            cx.spawn_in(window, async move |this, cx| {
-                let result = sharex_ui::large_stack::spawn_fallible("instance-oauth1-begin", move || {
-                    instance_oauth::begin_oauth1(&job, &uploader, consumer).map(|p| PendingSignIn::OAuth1(Box::new(p)))
-                })
-                .await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.sign_in = None;
-                    this.start_pasted_code(&inst_for_cb, result, window, cx);
-                });
-            })
-            .detach();
-            return;
-        }
-        let (secrets, legacy) = {
-            let state = AppState::get(cx);
-            let legacy = instance_oauth::legacy_client_for(&inst.uploader, &state.uploaders);
-            // Else ShareX's own client, which C# signs every account in with.
-            let built_in = || sharex_uploaders::api_keys::oauth2_client(&inst.uploader).map(|(id, s)| (id.to_string(), s.to_string()));
-            (state.secrets.clone(), legacy.or_else(built_in))
-        };
-        let client = match instance_oauth::resolve_client(secrets.as_ref(), &inst, legacy) {
-            Ok(client) => client,
-            Err(e) => return self.set_status(StatusKind::Error, e, cx),
-        };
-        let Some(config) = instance_oauth::oauth2_client_config_for(&inst.uploader) else { return };
-        if instance_oauth::sign_in_method_for(&inst) == instance_oauth::SignInMethod::PastedCode {
-            let pending = instance_oauth::begin_pasted_code(&inst.uploader, client, &config).map(|p| PendingSignIn::OAuth2(Box::new(p)));
-            return self.start_pasted_code(&inst, pending, window, cx);
-        }
-        self.pending_code = None;
-        let job = Job::default();
-        self.sign_in = Some((id.clone(), job.cancel.clone()));
-        self.set_status(StatusKind::Info, format!("Waiting for the browser to sign in '{}'. Click Cancel to stop.", inst.name), cx);
-        let uploader = inst.uploader.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = sharex_ui::large_stack::spawn_fallible("instance-oauth-authorize", move || {
-                instance_oauth::authorize_instance(&job, &uploader, client, &config, sharex_core::shell::open_url, SIGN_IN_TIMEOUT)
-                    .map(CompletedSignIn::OAuth2)
-            })
-            .await;
-            let _ = this.update_in(cx, |this, window, cx| this.finish_sign_in(id, result, window, cx));
-        })
-        .detach();
-    }
-
-    /// The pasted-code mechanism (Dropbox, Box, OneDrive, Gist, Imgur, and OAuth 1.0a Flickr): opens the provider's
-    /// page and waits for the user to paste the code/verifier it shows.
-    fn start_pasted_code(&mut self, inst: &DestinationInstance, pending: Result<PendingSignIn, String>, window: &mut Window, cx: &mut Context<Self>) {
-        let id = inst.id.clone();
-        let pending = match pending {
-            Ok(p) => p,
-            Err(e) => return self.set_status(StatusKind::Error, e, cx),
-        };
-        sharex_core::shell::open_url(pending.url());
-        self.pending_nonce += 1;
-        self.pending_expired = false;
-        let nonce = self.pending_nonce;
-        self.pending_code = Some((id, pending));
-        self.code_input.set_text(String::new(), window, cx);
-        self.set_status(
-            StatusKind::Info,
-            format!("Approve '{}' in the browser, then paste the code it shows below and click Submit code.", inst.name),
-            cx,
-        );
-        // The wait is bounded: an unused sign-in is dropped and nothing changes.
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(PASTE_CODE_TIMEOUT).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.pending_nonce != nonce || this.pending_code.is_none() {
-                    return;
-                }
-                if this.sign_in.is_none() {
-                    this.pending_code = None;
-                    this.set_status(StatusKind::Error, "Sign-in timed out waiting for the code. Nothing was changed.", cx);
-                } else {
-                    // A code is being checked: let that finish, and drop the sign-in if it fails.
-                    this.pending_expired = true;
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Exchanges the pasted code on the background executor. A wrong code keeps the pending sign-in so the user can paste again.
-    fn submit_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sign_in.is_some() {
-            return;
-        }
-        let Some((id, pending)) = self.pending_code.clone() else { return };
-        let text = self.code_input.read(cx).value().to_string();
-        let job = Job::default();
-        self.sign_in = Some((id.clone(), job.cancel.clone()));
-        self.set_status(StatusKind::Info, "Checking the code with the provider...", cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = sharex_ui::large_stack::spawn_fallible("instance-oauth-code", move || match pending {
-                PendingSignIn::OAuth2(p) => instance_oauth::complete_pasted_code(&job, &p, &text).map(CompletedSignIn::OAuth2),
-                PendingSignIn::OAuth1(p) => instance_oauth::complete_oauth1(&job, &p, &text).map(CompletedSignIn::OAuth1),
-            })
-            .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let failed = result.is_err();
-                if !failed {
-                    this.pending_code = None;
-                    this.code_input.set_text(String::new(), window, cx);
-                }
-                this.finish_sign_in(id, result, window, cx);
-                if failed && this.pending_expired {
-                    this.pending_code = None;
-                    this.set_status(StatusKind::Error, "Sign-in timed out waiting for the code. Nothing was changed.", cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn cancel_pasted_code(&mut self, cx: &mut Context<Self>) {
-        if self.pending_code.take().is_some() {
-            self.set_status(StatusKind::Info, "Sign-in cancelled. Nothing was changed.", cx);
-        }
-    }
-
-    fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, cancel)) = &self.sign_in {
-            cancel.store(true, Ordering::Relaxed);
-            self.set_status(StatusKind::Info, "Cancelling the sign-in...", cx);
-        }
-    }
-
-    /// Stores a finished sign-in in the instance as it is now (an edit made while the browser was open is kept).
-    fn finish_sign_in(&mut self, id: String, result: Result<CompletedSignIn, String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.sign_in = None;
-        let signed = match result {
-            Ok(signed) => signed,
-            Err(e) => return self.set_status(StatusKind::Error, format!("{e} Nothing was changed."), cx),
-        };
-        let secrets = AppState::get(cx).secrets.clone();
-        let table_before = AppState::get(cx).routes.snapshot();
-        let stored_before = table_before.instance_by_id(&id).map(|i| i.settings.clone()).unwrap_or(Value::Null);
-        let snapshot = table_before.instance_by_id(&id).and_then(|i| instance_oauth::snapshot_entry(secrets.as_ref(), i).ok());
-        let res = AppState::get(cx).routes.update_or_undo(
-            |table| {
-                let Some(inst) = table.instances.iter_mut().find(|i| i.id == id) else {
-                    return Err("The instance was removed while signing in. Nothing was stored.".to_string());
-                };
-                match &signed {
-                    CompletedSignIn::OAuth2(s) => instance_oauth::commit_sign_in(secrets.as_ref(), inst, s)?,
-                    CompletedSignIn::OAuth1(s) => instance_oauth::commit_oauth1_sign_in(secrets.as_ref(), inst, s)?,
-                }
-                Ok::<String, String>(inst.name.clone())
-            },
-            // The table could not be written: put the secret entry back too, so memory, file and keyring agree.
-            || {
-                if let Some(snapshot) = &snapshot {
-                    instance_oauth::restore_entry(secrets.as_ref(), snapshot);
-                }
-            },
-        );
-        self.account_cache = None;
-        match res {
-            Ok(name) => {
-                let mut note = String::new();
-                if self.selected_instance_id.as_deref() == Some(id.as_str()) {
-                    let edited = self.settings_editor_dirty(&stored_before, cx);
-                    if edited {
-                        // Keep what the user typed; Apply settings with the old text would drop the stored account.
-                        note = " The settings editor has unsaved edits and still shows the old account settings: reselect the instance before applying.".into();
-                    } else {
-                        self.select_instance(Some(id), window, cx);
-                    }
-                }
-                let who = if signed.who().is_empty() { String::new() } else { format!(" as {}", signed.who()) };
-                self.set_status(StatusKind::Success, format!("Signed in '{name}'{who}.{note}"), cx);
-            }
-            Err(e) => self.set_status(StatusKind::Error, e, cx),
-        }
-    }
-
-    /// Deletes the selected instance's own tokens. Other instances and UploadersConfig.json are not touched.
-    fn sign_out_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_instance_id.clone() else { return };
-        let secrets = AppState::get(cx).secrets.clone();
-        let snapshot = AppState::get(cx)
-            .routes
-            .snapshot()
-            .instance_by_id(&id)
-            .and_then(|i| instance_oauth::snapshot_entry(secrets.as_ref(), i).ok());
-        let res = AppState::get(cx).routes.update_or_undo(
-            |table| {
-                let Some(inst) = table.instances.iter_mut().find(|i| i.id == id) else {
-                    return Err("Selected instance no longer exists.".to_string());
-                };
-                instance_oauth::sign_out_instance(secrets.as_ref(), inst)?;
-                Ok::<String, String>(format!("Signed out '{}'.", inst.name))
-            },
-            || {
-                if let Some(snapshot) = &snapshot {
-                    instance_oauth::restore_entry(secrets.as_ref(), snapshot);
-                }
-            },
-        );
-        match res {
-            Ok(msg) => {
-                self.select_instance(Some(id), window, cx);
-                self.set_status(StatusKind::Success, msg, cx);
-            }
-            Err(e) => self.set_status(StatusKind::Error, e, cx),
-        }
-    }
-
-    /// The Account row of an OAuth 2.0 instance: state, Sign in / Cancel, Sign out. Never shows a token.
-    fn account_row(&mut self, inst: &DestinationInstance, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let signed_in = match &self.account_cache {
-            Some((id, v)) if *id == inst.id => *v,
-            _ => {
-                let v = instance_oauth::is_signed_in(AppState::get(cx).secrets.as_ref(), inst);
-                self.account_cache = Some((inst.id.clone(), v));
-                v
-            }
-        };
-        let running_here = self.sign_in.as_ref().is_some_and(|(id, _)| *id == inst.id);
-        let waiting_code = self.pending_code.as_ref().is_some_and(|(id, _)| *id == inst.id);
-        let busy = self.sign_in.is_some();
-        let state = if running_here && waiting_code {
-            "Checking the code..."
-        } else if running_here {
-            "Waiting for the browser..."
-        } else if waiting_code {
-            "Waiting for the code..."
-        } else if signed_in {
-            "Signed in"
-        } else {
-            "Not signed in"
-        };
-        let can_sign_in = !busy;
-        let row = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(field_label("Account:", p))
-            .child(badge(state, signed_in && !running_here && !waiting_code, p))
-            .child(div().flex_1())
-            .child(
-                sharex_ui::a11y::name(compact_btn("sign-in-inst", !signed_in, can_sign_in, p), if signed_in { "Sign in again" } else { "Sign in" })
-                    .child(if signed_in { "Sign in again" } else { "Sign in" })
-                    .when(can_sign_in, |d| d.on_click(cx.listener(|this, _, w, cx| this.start_sign_in(w, cx)))),
-            )
-            .when(running_here && !waiting_code, |d| {
-                d.child(sharex_ui::a11y::name(compact_btn("cancel-sign-in", false, true, p), "Cancel").child("Cancel").on_click(cx.listener(|this, _, _, cx| this.cancel_sign_in(cx))))
-            })
-            .when(waiting_code && !running_here, |d| {
-                d.child(sharex_ui::a11y::name(compact_btn("cancel-paste-code", false, true, p), "Cancel").child("Cancel").on_click(cx.listener(|this, _, _, cx| this.cancel_pasted_code(cx))))
-            })
-            .child(
-                sharex_ui::a11y::name(compact_btn("sign-out-inst", false, signed_in && !busy, p), "Sign out")
-                    .child("Sign out")
-                    .when(signed_in && !busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.sign_out_selected(w, cx)))),
-            );
-        // The code box of a pasted-code sign-in: one line, never shown back after it is accepted.
-        let code_row = waiting_code.then(|| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(field_label("Code:", p))
-                .child(div().flex_1().child(dense_input(&self.code_input, "Paste the code the provider shows", "Code", p, cx)))
-                .child(
-                    sharex_ui::a11y::name(compact_btn("submit-code", true, !busy, p), "Submit code")
-                        .child("Submit code")
-                        .when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.submit_code(w, cx)))),
-                )
-        });
-        div().flex().flex_col().gap(px(6.0)).child(row).children(code_row)
     }
 
     fn remove_selected_instance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2133,7 +1657,6 @@ impl DestinationSettingsWindow {
                 }
 
                 let can_remove = referencing.is_empty() || !replacements.is_empty();
-                let account_row = instance_oauth::account_key_for(&inst.uploader).is_some().then(|| self.account_row(inst, &p, cx));
                 let settings_editor = if self.json_view || self.form.is_none() {
                     div()
                         .flex_1()
@@ -2169,52 +1692,7 @@ impl DestinationSettingsWindow {
                         _ => None,
                     };
                     let s3_page = self.form.as_ref().is_some_and(|f| f.is_s3_page());
-                    let ftp_page = self.form.as_ref().is_some_and(|f| f.is_ftp_page());
-                    // A result describes the account as it was tested: any edit since makes it stale.
-                    if self.ftp_test_result.is_some() && self.form.as_ref().is_some_and(|f| f.edit_stamp(cx) != self.ftp_test_stamp) {
-                        self.ftp_test_result = None;
-                    }
-                    let ftp_open = match self.open_combo {
-                        Some(OpenCombo::FtpProtocol) => Some(FtpCombo::Protocol),
-                        Some(OpenCombo::FtpBrowserProtocol) => Some(FtpCombo::BrowserProtocol),
-                        Some(OpenCombo::FtpEncryption) => Some(FtpCombo::Encryption),
-                        _ => None,
-                    };
                     let body = match &self.form {
-                        Some(form) if ftp_page => ftp_view::render(
-                            form,
-                            &p,
-                            "inst-field",
-                            ftp_open,
-                            TestUi {
-                                running: self.ftp_test.is_some(),
-                                result: self.ftp_test_result.as_ref().map(|(ok, line)| (*ok, line.as_str())),
-                            },
-                            FtpHooks {
-                                on_check: |this: &mut Self, index, on, cx| {
-                                    if let Some(form) = this.form.as_mut() {
-                                        form.set_check(index, on);
-                                    }
-                                    cx.notify();
-                                },
-                                set_open: |this: &mut Self, which, open, cx| {
-                                    let combo = match which {
-                                        FtpCombo::Protocol => OpenCombo::FtpProtocol,
-                                        FtpCombo::BrowserProtocol => OpenCombo::FtpBrowserProtocol,
-                                        FtpCombo::Encryption => OpenCombo::FtpEncryption,
-                                    };
-                                    if open {
-                                        this.open_combo = Some(combo);
-                                    } else if this.open_combo.as_ref() == Some(&combo) {
-                                        this.open_combo = None;
-                                    }
-                                    cx.notify();
-                                },
-                                on_test: |this: &mut Self, w, cx| this.start_ftp_test(w, cx),
-                            },
-                            window,
-                            cx,
-                        ),
                         Some(form) if s3_page => s3_view::render(
                             form,
                             &p,
@@ -2283,8 +1761,8 @@ impl DestinationSettingsWindow {
                     // The rows scroll inside the card; the action bar below stays on screen.
                     let viewer = sharex_ui::focus::keyed_scroll("inst-settings-scroll", window, cx);
                     let scroll = sharex_ui::focus::scroll_viewer(div(), &viewer).id("inst-settings-scroll").flex_1().min_h_0().overflow_y_scroll().track_scroll(&viewer).child(body).vertical_scroll_bar(&viewer, cx);
-                    if s3_page || ftp_page {
-                        // These pages bring their own title and cards.
+                    if s3_page {
+                        // This page brings its own title and cards.
                         div().flex_1().min_h_0().flex().flex_col().child(scroll)
                     } else {
                         card(&p).flex_1().min_h_0().gap(px(8.0)).child(card_title("Settings", &p)).child(scroll)
@@ -2323,7 +1801,6 @@ impl DestinationSettingsWindow {
                     )
                     .child(field_label("Accepted file types (narrow-only within what this uploader supports):", &p))
                     .child(accepts_row)
-                    .children(account_row)
                     .child(settings_editor)
                     .child(
                         div()
@@ -2554,12 +2031,6 @@ impl Render for DestinationSettingsWindow {
                             .flex_col()
                             .child(div().text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD).child(tr(m::MainMenuBuilder_DestinationSettings)))
                             .child(field_label("Add destination instances, route file types to them, then override single file extensions.", &p)),
-                    )
-                    .child(
-                        sharex_ui::a11y::name(compact_btn("open-custom-uploaders", false, true, &p), "Custom uploaders...")
-                            .child(button_icon(i::CUSTOM_UPLOADER_SETTINGS, 14.0, false, true, &p))
-                            .child("Custom uploaders...")
-                            .on_click(|_, _, cx| crate::custom_uploader_settings::open(cx)),
                     ),
             )
             .child(div().bg(hsla(p.background_toolbar)).rounded(px(6.0)).p(px(4.0)).child(tabs))
@@ -2590,7 +2061,6 @@ impl Render for DestinationSettingsWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sharex_uploaders::CustomUploaderItem;
 
     #[test]
     fn parse_extension_list_normalizes_and_deduplicates() {
@@ -2601,47 +2071,41 @@ mod tests {
     }
 
     #[test]
-    fn build_target_options_lists_instances_builtins_and_custom_uploaders() {
+    fn build_target_options_lists_instances_and_builtins() {
         let mut table = FileTypeRouteTable::default();
         let inst = table.add_instance("S3 Media", "AmazonS3", serde_json::json!({}), None).unwrap();
-        let mut cfg = UploadersConfig::default();
-        cfg.custom_uploaders_list.push(CustomUploaderItem {
-            name: "My Host".into(),
-            request_url: "https://example.invalid/upload".into(),
-            ..Default::default()
-        });
+        let cfg = UploadersConfig::default();
 
         let opts = build_target_options(&table, &cfg);
         assert_eq!(opts[0].key, format!("{INSTANCE_TARGET_PREFIX}{}", inst.id));
         assert!(opts[0].label.contains("S3 Media"));
-        assert!(opts.iter().any(|o| o.key == "Imgur"));
-        assert!(opts.iter().any(|o| o.key == "Gist"));
-        assert!(opts.iter().any(|o| o.key == format!("{CUSTOM_TARGET_PREFIX}My Host")));
+        assert!(opts.iter().any(|o| o.key == "AmazonS3"));
+        assert!(opts.iter().any(|o| o.key == "ImgFish"));
     }
 
     #[test]
     fn explain_filename_summary_reports_override_and_broken_route() {
         let cfg = UploadersConfig::default();
         let dests = Destinations {
-            image: "Imgur".into(),
-            image_file: "Dropbox".into(),
-            text: "Hastebin".into(),
-            text_file: "Dropbox".into(),
-            file: "Dropbox".into(),
-            url_shortener: "Isgd".into(),
+            image: "FileUploader".into(),
+            image_file: "ImgFish".into(),
+            text: "FileUploader".into(),
+            text_file: "ImgFish".into(),
+            file: "AmazonS3".into(),
+            url_shortener: String::new(),
         };
         let mut table = FileTypeRouteTable::default();
-        let gist = RouteTarget::resolve("Gist", &cfg).unwrap();
-        table.set("md", &gist).unwrap();
+        let s3 = RouteTarget::resolve("AmazonS3", &cfg).unwrap();
+        table.set("png", &s3).unwrap();
 
-        let (ok, headline, detail) = explain_filename_summary("notes.MD", &table, &cfg, &dests, &[]);
+        let (ok, headline, detail) = explain_filename_summary("shot.PNG", &table, &cfg, &dests, &[]);
         assert!(ok);
-        assert!(headline.contains("GitHub Gist"));
-        assert!(detail.contains("Extension override (.md)"));
+        assert!(headline.contains("Amazon S3"));
+        assert!(detail.contains("Extension override (.png)"));
 
         table.file_type_overrides.push(sharex_uploaders::FileTypeRoute {
             extension: "log".into(),
-            target: "custom:Deleted Host".into(),
+            target: "instance:deleted-id".into(),
         });
         let (ok_broken, broken_head, _) = explain_filename_summary("app.log", &table, &cfg, &dests, &[]);
         assert!(!ok_broken);

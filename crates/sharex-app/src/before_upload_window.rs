@@ -22,7 +22,7 @@ use gpui::{
     IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
     TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
-use sharex_core::destinations::{DestinationList, FILE_DESTINATIONS, IMAGE_DESTINATIONS, TEXT_DESTINATIONS, URL_SHORTENERS};
+use sharex_core::destinations::{DestinationList, FILE_DESTINATIONS, IMAGE_DESTINATIONS, TEXT_DESTINATIONS};
 use sharex_core::settings::TaskSettings;
 use sharex_icons::app as i;
 use sharex_l10n::{main as m, tr};
@@ -57,7 +57,6 @@ enum List {
     Image,
     Text,
     File,
-    UrlShortener,
 }
 
 impl List {
@@ -66,7 +65,6 @@ impl List {
             List::Image => &IMAGE_DESTINATIONS,
             List::Text => &TEXT_DESTINATIONS,
             List::File => &FILE_DESTINATIONS,
-            List::UrlShortener => &URL_SHORTENERS,
         }
     }
 }
@@ -107,19 +105,12 @@ impl DestinationOption {
         }
     }
 
-    /// The destination it stands for as an explicit choice for this upload: a built-in uploader, or the custom uploader
-    /// the label names. A URL shortener is not routed, so it has none.
-    pub fn route_target(&self, task: &TaskSettings, config: &UploadersConfig) -> Option<RouteTarget> {
-        if is_custom(self.name) {
-            let index = custom_index(self.list, task, config)?;
-            let item = config.custom_uploaders_list.get(index)?;
-            return Some(RouteTarget::CustomUploader { name: item.display_name(), index, destination_type: item.destination_type });
-        }
+    /// The destination it stands for as an explicit choice for this upload: a built-in uploader.
+    pub fn route_target(&self, _task: &TaskSettings, _config: &UploadersConfig) -> Option<RouteTarget> {
         let service = match self.list {
             List::Image => UploaderService::Image(self.name),
             List::Text => UploaderService::Text(self.name),
             List::File => UploaderService::File(self.name),
-            List::UrlShortener => return None,
         };
         Some(RouteTarget::BuiltIn(service))
     }
@@ -137,84 +128,25 @@ impl DestinationOption {
     }
 }
 
-/// The custom uploader a custom destination of `list` uses (`Custom*Selected`).
-fn custom_selected(list: List, config: &UploadersConfig) -> Option<i32> {
-    match list {
-        List::Image => Some(config.custom_image_uploader_selected),
-        List::Text => Some(config.custom_text_uploader_selected),
-        List::File => Some(config.custom_file_uploader_selected),
-        List::UrlShortener => Some(config.custom_url_shortener_selected),
-    }
+fn is_valid(name: &str, config: &UploadersConfig) -> bool {
+    sharex_uploaders::instance_validate::validate_uploader_config(name, config).is_ok()
 }
 
-fn is_custom(name: &str) -> bool {
-    matches!(name, "CustomImageUploader" | "CustomTextUploader" | "CustomFileUploader" | "CustomURLShortener")
-}
-
-/// `UploadersConfigValidator.Validate` (each service's `CheckConfig`): a custom uploader needs a valid index, a URL
-/// shortener what its service needs, and the other destinations what `validate_uploader_config` checks.
-fn is_valid(list: List, name: &str, config: &UploadersConfig) -> bool {
-    let not_empty = |s: &str| !s.is_empty();
-    if is_custom(name) {
-        let index = custom_selected(list, config).unwrap_or(-1);
-        return usize::try_from(index).is_ok_and(|i| i < config.custom_uploaders_list.len());
-    }
-    match list {
-        List::UrlShortener => match name {
-            "BITLY" => config.bitly_oauth2_info.as_ref().is_some_and(|i| i.is_authorized()),
-            "YOURLS" => not_empty(&config.yourls_api_url) && (not_empty(&config.yourls_signature) || (not_empty(&config.yourls_username) && not_empty(&config.yourls_password))),
-            "Polr" => not_empty(&config.polr_api_hostname) && not_empty(&config.polr_api_key),
-            "FirebaseDynamicLinks" => not_empty(&config.firebase_web_api_key) && not_empty(&config.firebase_dynamic_link_domain),
-            "Kutt" => config.kutt_settings.api_key.as_deref().is_some_and(not_empty),
-            _ => true,
-        },
-        _ => sharex_uploaders::instance_validate::validate_uploader_config(name, config).is_ok(),
-    }
-}
-
-/// The custom uploader a custom destination uses (`GetDestinationLabel`): the selected one, or the task's own one when it
-/// overrides it (`BetweenOrDefault`); none while nothing is selected or the index is out of the list.
-fn custom_index(list: List, task: &TaskSettings, config: &UploadersConfig) -> Option<usize> {
-    let count = config.custom_uploaders_list.len() as i32;
-    let mut index = custom_selected(list, config).unwrap_or(-1);
-    if index < 0 {
-        return None;
-    }
-    if task.override_custom_uploader {
-        let i = task.custom_uploader_index;
-        index = if (0..count).contains(&i) { i } else { 0 };
-    }
-    usize::try_from(index).ok().filter(|i| *i < config.custom_uploaders_list.len())
-}
-
-/// `GetDestinationLabel`: "Custom [name]" for a custom destination with an uploader, else the destination's name.
-fn label(list: List, name: &'static str, task: &TaskSettings, config: &UploadersConfig) -> String {
-    let fallback = list.destinations().describe(name).to_string();
-    if !is_custom(name) {
-        return fallback;
-    }
-    match custom_index(list, task, config).and_then(|i| config.custom_uploaders_list.get(i)) {
-        Some(item) => tr(m::BeforeUploadWindow_CustomUploader).replace("{0}", &item.display_name()),
-        None => fallback,
-    }
-}
-
-/// `CreateDestinationOptions`: an image's or a text's own destinations that are set up (without "File uploader"), then
-/// the file destinations that are set up; a file's file destinations; a URL's URL shorteners.
-pub fn destination_options(data: DataType, task: &TaskSettings, config: &UploadersConfig) -> Vec<DestinationOption> {
+/// `CreateDestinationOptions`: destinations that are set up (Amazon S3 and img.fish).
+pub fn destination_options(data: DataType, _task: &TaskSettings, config: &UploadersConfig) -> Vec<DestinationOption> {
     let lists: &[List] = match data {
         DataType::Image => &[List::Image, List::File],
         DataType::Text => &[List::Text, List::File],
         DataType::File => &[List::File],
-        DataType::Url => &[List::UrlShortener],
+        DataType::Url => &[],
     };
     let mut options = Vec::new();
     for list in lists {
         for name in list.destinations().names() {
-            if name == "FileUploader" || !is_valid(*list, name, config) {
+            if name == "FileUploader" || !is_valid(name, config) {
                 continue;
             }
-            options.push(DestinationOption { label: label(*list, name, task, config), data, list: *list, name });
+            options.push(DestinationOption { label: list.destinations().describe(name).to_string(), data, list: *list, name });
         }
     }
     options
@@ -555,80 +487,62 @@ mod tests {
         options.iter().map(|o| o.name).collect()
     }
 
-    #[test]
-    fn an_image_offers_its_destinations_then_the_file_ones() {
-        let config = UploadersConfig::default();
-        let options = destination_options(DataType::Image, &TaskSettings::default(), &config);
-        let names = names(&options);
-        // Imgur needs nothing set up when anonymous; no custom uploader is set up, and "File uploader" is never listed.
-        assert!(names.contains(&"Imgur"));
-        assert!(!names.contains(&"FileUploader"));
-        assert!(!names.contains(&"CustomImageUploader"));
-        // The file destinations come after the image ones.
-        let first_file = options.iter().position(|o| o.list == List::File).unwrap();
-        assert!(options[..first_file].iter().all(|o| o.list == List::Image));
-        assert!(names.contains(&"Uguu"));
+    fn configured_s3_and_imgfish() -> UploadersConfig {
+        let mut config = UploadersConfig::default();
+        config.amazon_s3_settings.access_key_id = Some("AKIA".into());
+        config.amazon_s3_settings.secret_access_key = Some("SECRET".into());
+        config.amazon_s3_settings.bucket = Some("shots".into());
+        config.amazon_s3_settings.region = Some("us-east-1".into());
+        config
     }
 
     #[test]
-    fn a_url_offers_the_shorteners_that_are_set_up() {
-        let mut config = UploadersConfig::default();
-        let names_now = names(&destination_options(DataType::Url, &TaskSettings::default(), &config));
-        assert!(names_now.contains(&"ISGD"));
-        assert!(!names_now.contains(&"BITLY"), "bit.ly needs a sign-in");
-        assert!(!names_now.contains(&"Polr"));
-        config.polr_api_hostname = "polr.example".into();
-        config.polr_api_key = "key".into();
-        assert!(names(&destination_options(DataType::Url, &TaskSettings::default(), &config)).contains(&"Polr"));
+    fn an_image_offers_configured_file_destinations() {
+        let config = configured_s3_and_imgfish();
+        let options = destination_options(DataType::Image, &TaskSettings::default(), &config);
+        let names = names(&options);
+        assert!(names.contains(&"AmazonS3"));
+        assert!(names.contains(&"ImgFish"));
+        assert!(!names.contains(&"FileUploader"));
     }
 
     #[test]
     fn selecting_writes_the_task_settings() {
-        let config = UploadersConfig::default();
+        let config = configured_s3_and_imgfish();
         let mut task = TaskSettings::default();
         let options = destination_options(DataType::Image, &task, &config);
-        let uguu = options.iter().find(|o| o.name == "Uguu").unwrap();
-        uguu.select(&mut task);
-        assert_eq!((task.image_destination.as_str(), task.image_file_destination.as_str()), ("FileUploader", "Uguu"));
-        assert!(uguu.is_selected(&task));
-        let imgur = options.iter().find(|o| o.name == "Imgur").unwrap();
-        assert!(!imgur.is_selected(&task));
-        imgur.select(&mut task);
-        assert_eq!(task.image_destination, "Imgur");
-        // A file goes to the file destination for every kind.
+        let s3 = options.iter().find(|o| o.name == "AmazonS3").unwrap();
+        s3.select(&mut task);
+        assert_eq!((task.image_destination.as_str(), task.image_file_destination.as_str()), ("FileUploader", "AmazonS3"));
+        assert!(s3.is_selected(&task));
+        let fish = options.iter().find(|o| o.name == "ImgFish").unwrap();
+        assert!(!fish.is_selected(&task));
+        fish.select(&mut task);
+        assert_eq!((task.image_destination.as_str(), task.image_file_destination.as_str()), ("FileUploader", "ImgFish"));
         let file = destination_options(DataType::File, &task, &config);
-        file.iter().find(|o| o.name == "Uguu").unwrap().select(&mut task);
+        file.iter().find(|o| o.name == "AmazonS3").unwrap().select(&mut task);
         assert_eq!(
             (task.image_destination.as_str(), task.text_destination.as_str(), task.image_file_destination.as_str(), task.text_file_destination.as_str(), task.file_destination.as_str()),
-            ("FileUploader", "FileUploader", "Uguu", "Uguu", "Uguu")
+            ("FileUploader", "FileUploader", "AmazonS3", "AmazonS3", "AmazonS3")
         );
-        // A text keeps its own destination unless it goes through File uploader.
-        let text = destination_options(DataType::Text, &task, &config);
-        text.iter().find(|o| o.list == List::Text).unwrap().select(&mut task);
-        assert_ne!(task.text_destination, "FileUploader");
     }
 
     #[test]
     fn only_a_changed_pick_overrides_the_routes() {
-        let config = UploadersConfig::default();
+        let config = configured_s3_and_imgfish();
         let task = TaskSettings::default();
         let options = destination_options(DataType::Image, &task, &config);
-        let imgur = options.iter().position(|o| o.name == "Imgur").unwrap();
-        let uguu = options.iter().position(|o| o.name == "Uguu").unwrap();
-        // Unchanged: the routes stay in charge.
-        assert_eq!(picked_target(Some(imgur), Some(imgur), &options, &task, &config), None);
-        // Another pick is this upload's explicit destination.
-        assert_eq!(picked_target(Some(uguu), Some(imgur), &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::File("Uguu"))));
-        assert_eq!(picked_target(Some(imgur), None, &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::Image("Imgur"))));
-        // A URL shortener is not routed.
-        let urls = destination_options(DataType::Url, &task, &config);
-        assert_eq!(urls[0].route_target(&task, &config), None);
+        let s3 = options.iter().position(|o| o.name == "AmazonS3").unwrap();
+        let fish = options.iter().position(|o| o.name == "ImgFish").unwrap();
+        assert_eq!(picked_target(Some(s3), Some(s3), &options, &task, &config), None);
+        assert_eq!(picked_target(Some(fish), Some(s3), &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::File("ImgFish"))));
+        assert_eq!(picked_target(Some(s3), None, &options, &task, &config), Some(RouteTarget::BuiltIn(UploaderService::File("AmazonS3"))));
     }
 
     #[test]
     fn the_prompt_names_the_file_and_the_destination() {
-        let text = prompt("shot.png", Some("Imgur"));
-        assert!(text.contains("shot.png") && text.contains("Imgur"), "{text}");
+        let text = prompt("shot.png", Some("Amazon S3"));
+        assert!(text.contains("shot.png") && text.contains("Amazon S3"), "{text}");
         assert_eq!(prompt("shot.png", None), tr(m::BeforeUploadWindow_ChooseDestination));
     }
 }

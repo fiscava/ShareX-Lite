@@ -11,7 +11,7 @@ use crate::message_box::{Buttons, DialogResult, MessageBox};
 use crate::state::AppState;
 use crate::tasks::TaskItem;
 use gpui::{App, AppContext, Bounds, Context, IntoElement, Pixels, Point, Styled, Window, canvas, px};
-use sharex_core::destinations::{FILE_DESTINATIONS, URL_SHARING_SERVICES, URL_SHORTENERS};
+use sharex_core::destinations::FILE_DESTINATIONS;
 use sharex_core::external_program::ExternalProgram;
 use crate::upload_info::{is_image_url, pattern};
 use sharex_core::files::{is_image_file, is_text_file, is_video_file};
@@ -157,12 +157,6 @@ pub(super) enum Command {
     DeleteItem,
     DeleteFile,
     DeleteRemotely,
-    /// Shortens the URL with this `UrlShortenerType`.
-    Shorten(&'static str),
-    /// Shares the URL with this `URLSharingServices`.
-    Share(&'static str),
-    GoogleLens,
-    BingVisualSearch,
     ShowResponse,
     ClearTasks,
     SwitchView,
@@ -190,8 +184,6 @@ pub(super) enum Submenu {
     Copy,
     /// The external programs (`BuildExternalActionsMenu`).
     RunAction,
-    ShortenUrl,
-    ShareUrl,
 }
 
 impl Submenu {
@@ -309,10 +301,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle, keyed(Command::DeleteItem, tr(m::MainWindow_DeleteSelectedItem), i::TRASH, "Delete"));
     add(idle && s.file_exists, keyed(Command::DeleteFile, tr(m::MainWindow_DeleteSelectedFile), i::FILE_DELETE, "Shift+Delete"));
     add(all.len() == 1 && idle && input.remote_delete, item(Command::DeleteRemotely, tr(m::MainWindow_DeleteItemRemotely), i::CLOUD_OFF));
-    add(uploads && idle && s.url, menu(Submenu::ShortenUrl, tr(m::MainWindow_ShortenSelectedUrl), i::SHORT_LINK, shortener_menu()));
-    add(uploads && idle && s.url, menu(Submenu::ShareUrl, tr(m::MainWindow_ShareSelectedUrl), i::SHARE, sharing_menu()));
-    add(idle && s.url, item(Command::GoogleLens, tr(m::MainWindow_SearchWithGoogleLens), i::SEARCH));
-    add(idle && s.url, item(Command::BingVisualSearch, tr(m::MainWindow_SearchWithBingVisualSearch), i::INSPECT_WINDOW));
     add(idle && s.response, item(Command::ShowResponse, tr(m::MainWindow_ShowResponse), i::FILE_TEXT));
     v.push(Node::Separator);
     v.extend(view_entries(input.list_view, input.task_count));
@@ -387,16 +375,6 @@ fn copy_menu(s: Status, all: &[Status], formats: &[String]) -> Vec<Node> {
         }
     }
     tidy(v)
-}
-
-/// `BuildUrlShortenerMenu`: every `UrlShortenerType`.
-fn shortener_menu() -> Vec<Node> {
-    URL_SHORTENERS.names().map(|n| item(Command::Shorten(n), URL_SHORTENERS.describe(n), i::SHORT_LINK)).collect()
-}
-
-/// `BuildUrlSharingMenu`: every `URLSharingServices`.
-fn sharing_menu() -> Vec<Node> {
-    URL_SHARING_SERVICES.names().map(|n| item(Command::Share(n), URL_SHARING_SERVICES.describe(n), i::SHARE)).collect()
 }
 
 /// `ExternalProgram.CheckExtension`: no extensions match every path; otherwise the path ends in one of them, split at
@@ -893,27 +871,6 @@ impl MainWindow {
             }
             Command::DeleteItem => remove_tasks(&ids, cx),
             Command::DeleteFile => self.delete_files(tasks, window, cx),
-            Command::Shorten(name) | Command::Share(name) => {
-                // `UploadManager.ShortenURL` and `ShareURL` with `Result.ToString()`: the shortened URL, else the URL.
-                let Some((t, _)) = first.filter(|(_, s)| s.url) else { return };
-                let url = super::thumbnails::result_url(t).unwrap_or_default().to_string();
-                let mut task = AppState::get(cx).default_task_settings();
-                if let Command::Shorten(_) = command {
-                    task.url_shortener_destination = name.to_string();
-                    crate::upload_jobs::shorten_url(url, task, cx);
-                } else {
-                    task.url_sharing_service_destination = name.to_string();
-                    crate::upload_jobs::share_url(url, task, cx);
-                }
-            }
-            Command::GoogleLens | Command::BingVisualSearch => {
-                // `GoogleLensSharingService` and `BingVisualSearchSharingService` with `Result.URL`.
-                let Some((t, _)) = first.filter(|(_, s)| s.url) else { return };
-                let service = if command == Command::GoogleLens { "GoogleImageSearch" } else { "BingVisualSearch" };
-                if let Some(link) = sharex_uploaders::services::simple_share_url(service, t.url.as_deref().unwrap_or_default()) {
-                    sharex_core::shell::open_url(&link);
-                }
-            }
             Command::ShowResponse => {
                 if let Some(result) = tasks.first().and_then(|t| t.upload_result.clone()) {
                     crate::response_window::show(result, cx);
@@ -1292,7 +1249,7 @@ mod tests {
             shape(&nodes),
             [
                 "Open>", "Copy>", "Upload", "Download", "EditImage", "BeautifyImage", "PinToScreen", "DeleteItem",
-                "DeleteFile", "ShortenUrl>", "ShareUrl>", "GoogleLens", "BingVisualSearch", "ShowResponse", "-", "ClearTasks", "SwitchView",
+                "DeleteFile", "ShowResponse", "-", "ClearTasks", "SwitchView",
             ]
         );
         assert_eq!(gesture(&nodes, Command::Upload), Some("Ctrl+U"));
@@ -1308,8 +1265,6 @@ mod tests {
                 "Copy(MarkdownLink)", "Copy(MarkdownImage)", "-", "Copy(FilePath)", "Copy(FileName)", "Copy(FileNameWithExtension)", "Copy(Folder)",
             ]
         );
-        assert_eq!(children(&nodes, Submenu::ShortenUrl).len(), URL_SHORTENERS.names().count());
-        assert_eq!(children(&nodes, Submenu::ShareUrl).len(), URL_SHARING_SERVICES.names().count());
     }
 
     #[test]
@@ -1340,7 +1295,7 @@ mod tests {
         let nodes = task_menu(&input(&[url, image, image]));
         assert_eq!(
             shape(&nodes),
-            ["Open>", "Copy>", "Download", "DeleteItem", "ShortenUrl>", "ShareUrl>", "GoogleLens", "BingVisualSearch", "-", "ClearTasks", "SwitchView"]
+            ["Open>", "Copy>", "Download", "DeleteItem", "-", "ClearTasks", "SwitchView"]
         );
         let copy = children(&nodes, Submenu::Copy);
         assert!(shape(&copy).contains(&"Copy(HtmlLinkedImage)".to_string()));
@@ -1358,15 +1313,12 @@ mod tests {
     }
 
     #[test]
-    fn disabled_uploads_hide_upload_shorten_and_share() {
+    fn disabled_uploads_hide_upload() {
         let s = Status { url: true, file_path_valid: true, file_exists: true, ..Default::default() };
         let mut i = input(std::slice::from_ref(&s));
         i.disable_upload = true;
         let shown = shape(&task_menu(&i));
-        for hidden in ["Upload", "ShortenUrl>", "ShareUrl>"] {
-            assert!(!shown.contains(&hidden.to_string()), "{hidden}");
-        }
-        assert!(shown.contains(&"GoogleLens".to_string()));
+        assert!(!shown.contains(&"Upload".to_string()));
     }
 
     #[test]

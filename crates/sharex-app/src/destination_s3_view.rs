@@ -11,7 +11,6 @@
 
 use sharex_ui::border::ScaledBorder;
 use crate::destination_form::{FieldKind, FormField, RawInput, format_label, raw_input_of};
-use crate::destination_ftp_view::{check_of, labeled, state_of, text_editor, text_of};
 use crate::destination_settings_form_view::{RowControl, SettingsForm};
 use gpui::component::input::{Input, InputState};
 use gpui::{
@@ -22,12 +21,48 @@ use serde_json::Value;
 use sharex_theme::Palette;
 use sharex_ui::combo::{self, ComboKeys};
 use sharex_ui::fields::by_value;
-use sharex_ui::form::{check_box, combo_box, combo_list, compact_button, text_box_frame};
+use sharex_ui::form::{check_box, combo_box, combo_list, compact_button, text_box_frame, text_box_frame_for};
 use sharex_ui::hsla;
 use sharex_uploaders::config::{AmazonS3Settings, AmazonS3StorageClass};
 use sharex_uploaders::s3::{S3_ENDPOINTS, s3_endpoint_for, s3_preview_url_at};
 use std::rc::Rc;
 use sharex_ui::text_undo::SetText as _;
+
+const LABEL_WIDTH: f32 = 210.0;
+
+fn state_of<'a>(form: &'a SettingsForm, key: &str) -> Option<&'a Entity<InputState>> {
+    match form.control_at(form.index_of(key)?) {
+        RowControl::Text(state) => Some(state),
+        _ => None,
+    }
+}
+
+fn text_of(form: &SettingsForm, key: &str, cx: &App) -> String {
+    state_of(form, key).map(|s| s.read(cx).value().to_string()).unwrap_or_default()
+}
+
+fn check_of(form: &SettingsForm, key: &str) -> bool {
+    matches!(form.index_of(key).map(|i| form.control_at(i)), Some(RowControl::Check(true)))
+}
+
+fn labeled(label: &str, editor: impl IntoElement, p: &Palette) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(sharex_ui::settings::row_label(LABEL_WIDTH, hsla(p.text)).child(SharedString::from(format!("{label}:"))))
+        .child(editor)
+}
+
+fn text_editor(state: &Entity<InputState>, name: &str, enabled: bool, p: &Palette, cx: &App) -> gpui::Div {
+    sharex_ui::focus::skip_input(state, !enabled, cx);
+    text_box_frame_for(&gpui::Focusable::focus_handle(state, cx), enabled, p).flex_1().min_w_0().child(
+        div().flex_1().min_w_0().child(sharex_ui::text_menu::input(
+            sharex_ui::a11y::text_input(Input::new(state).appearance(false).px_0(), name.to_string()).disabled(!enabled),
+            state,
+        )),
+    )
+}
 
 /// The uploader id of an Amazon S3 instance.
 pub(crate) const UPLOADER_ID: &str = "AmazonS3";

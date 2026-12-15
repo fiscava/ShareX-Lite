@@ -180,7 +180,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         HotkeyType::UploadText => crate::upload_dialogs::show_text_upload(task, cx),
         HotkeyType::UploadURL => crate::upload_dialogs::show_url_upload(task, cx),
         HotkeyType::DragDropUpload => crate::drag_drop_upload::show(Some(task), cx),
-        HotkeyType::ShortenURL => crate::upload_dialogs::show_shorten_url(task, cx),
+        HotkeyType::ShortenURL => {}
         HotkeyType::StopUploads => crate::upload::stop_all(cx),
         HotkeyType::OpenImageHistory => {}
         HotkeyType::OpenMainWindow => crate::main_window::activate(cx),

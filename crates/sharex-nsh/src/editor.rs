@@ -12,7 +12,7 @@ use crate::tasks;
 use crate::ui;
 use image::RgbaImage;
 use nsh_base::theme;
-use nsh_core::canvas::{FillRule, LineCap, LineJoin};
+use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline, FillRule, LineCap, LineJoin};
 use nsh_core::{
     desktop::{WindowAttributes, WindowKind},
     element::{ImageSrc, desktop},
@@ -48,6 +48,12 @@ thread_local! {
     static EDITOR_SESSION: RefCell<Option<EditorSession>> = const { RefCell::new(None) };
     /// Bumped when only the canvas overlay needs to draw again (every pointer move); the base image is not touched.
     static OVERLAY_TICK: Cell<Option<Signal<u64>>> = const { Cell::new(None) };
+}
+
+/// Drops the session and the overlay signal together, so nothing bumps a signal of a window that is gone.
+fn end_session() {
+    EDITOR_SESSION.with(|cell| *cell.borrow_mut() = None);
+    OVERLAY_TICK.with(|c| c.set(None));
 }
 
 fn bump_overlay() {
@@ -246,7 +252,7 @@ fn finish_and_close(ctrl: &AppController, copy_only: bool) {
         return;
     }
 
-    EDITOR_SESSION.with(|cell| *cell.borrow_mut() = None);
+    end_session();
     if let Some(ui_sig) = ctrl.try_ui() {
         ui_sig.editor_open.set(false);
     }
@@ -280,7 +286,7 @@ fn finish_and_close(ctrl: &AppController, copy_only: bool) {
 }
 
 fn close_editor(ctrl: &AppController) {
-    EDITOR_SESSION.with(|cell| *cell.borrow_mut() = None);
+    end_session();
     if let Some(ui_sig) = ctrl.try_ui() {
         ui_sig.editor_open.set(false);
     }
@@ -485,6 +491,9 @@ fn render_editor_body(ctrl: AppController) -> impl IntoElement {
                 .child({
                     let c_down = ctrl.clone();
                                         let c_up = ctrl;
+                    // The border is on an unsized wrapper; the handlers, image and canvas live in a borderless view of
+                    // exactly the display size, so the overlay and the pointer mapping share one box.
+                    view().border_1().border_color(move || theme().border).bg(rgb(0x0f172a)).child(
                     view()
                         .w(move || {
                             let _ = ui_sig.editor_tick.get();
@@ -494,9 +503,6 @@ fn render_editor_body(ctrl: AppController) -> impl IntoElement {
                             let _ = ui_sig.editor_tick.get();
                             px(with_session(|s| s.canvas_disp.1).unwrap_or(400.0))
                         })
-                        .border_1()
-                        .border_color(move || theme().border)
-                        .bg(rgb(0x0f172a))
                         .on_press_down(move |ev: &PressEvent| {
                             with_session_mut(|sess| {
                                 let pt = to_img_point(sess, ev.position.x.0, ev.position.y.0);
@@ -570,7 +576,7 @@ fn render_editor_body(ctrl: AppController) -> impl IntoElement {
                             .absolute()
                             .inset_0()
                             .pointer_events(PointerEvents::None),
-                        )
+                        ))
                 }),
         )
         // Optional text annotation bar when user places Text tool
@@ -646,7 +652,7 @@ fn overlay_painter(sess: &EditorSession) -> Painter {
     let mut p = Painter::new().scale(sess.canvas_disp.0 / w, sess.canvas_disp.1 / h);
     let ed = &sess.editor;
     if let Some(a) = ed.interacting_id().and_then(|id| ed.document.find(id)) {
-        p = paint_live(p, a, ed);
+        p = paint_live(p, a, ed, w / sess.canvas_disp.0.max(1.0));
     }
     if let Some(a) = ed.selected() {
         let k = w / sess.canvas_disp.0.max(1.0);
@@ -681,7 +687,7 @@ fn overlay_painter(sess: &EditorSession) -> Painter {
 /// A live preview of one annotation. Rectangles, ellipses, lines, arrows, freehand strokes, highlights and steps are
 /// drawn as vectors; kinds that need pixels (blur, pixelate, magnify, spotlight, eraser) or font layout (text, balloons,
 /// images, emoji) show a tinted outline of their bounds until the gesture ends and the renderer bakes them.
-fn paint_live(mut p: Painter, a: &Annotation, ed: &Editor) -> Painter {
+fn paint_live(mut p: Painter, a: &Annotation, ed: &Editor, k: f32) -> Painter {
     let stroke = col(a.stroke_color);
     let fill = col(a.fill_color);
     let width = a.stroke_width.max(1.0);
@@ -764,19 +770,35 @@ fn paint_live(mut p: Painter, a: &Annotation, ed: &Editor) -> Painter {
             }
         }
         Kind::Highlight => {
-            let c = if a.fill_color.a > 0 { fill } else { col(a.stroke_color.with_alpha(0x66)) };
+            // Multiply is applied only when baked; the preview is capped translucent so the content stays readable.
+            let base = if a.fill_color.a > 0 { a.fill_color } else { a.stroke_color };
+            let c = col(base.with_alpha(base.a.min(0x66)));
             p = p.fill_color(c).begin_path().rect(bounds_of_rect(r)).fill();
         }
-        Kind::Step { .. } => {
-            let c = r.center();
+        Kind::Step { number, step_type, text, .. } => {
             let radius = ed.step_radius(a).max(4.0);
-            p = p.begin_path().arc(c.x, c.y, radius, 0.0, std::f32::consts::TAU).stroke();
+            p = p.begin_path().arc(a.start.x, a.start.y, radius, 0.0, std::f32::consts::TAU);
+            if a.fill_color.a > 0 {
+                p = p.fill_color(fill).fill();
+            }
+            if a.stroke_color.a > 0 && a.stroke_width > 0.0 {
+                p = p.stroke();
+            }
+            p = p
+                .fill_color(col(text.color))
+                .font(&format!("{}{}px sans-serif", if text.bold { "bold " } else { "" }, (text.font_size * 0.6).max(1.0)))
+                .text_align(CanvasTextAlign::Center)
+                .text_baseline(CanvasTextBaseline::Middle)
+                .fill_text(&step_type.format(*number), a.start.x, a.start.y);
         }
         _ => {
+            // Blur, pixelate and spotlight have a transparent stroke, so use a visible accent, sized in display pixels.
+            let accent = if a.stroke_color.a > 0 { a.stroke_color } else { Rgba8::rgb(0x22d3ee) };
             p = p
-                .fill_color(col(a.stroke_color.with_alpha(0x33)))
-                .line_width(2.0)
-                .line_dash(&[px(6.0), px(4.0)])
+                .fill_color(col(accent.with_alpha(0x33)))
+                .stroke_color(col(accent))
+                .line_width(2.0 * k)
+                .line_dash(&[px(6.0 * k), px(4.0 * k)])
                 .begin_path()
                 .rect(bounds_of_rect(ed.bounds_of(a)))
                 .fill()

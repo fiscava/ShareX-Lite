@@ -19,10 +19,11 @@ ShareX-Lite is that 5%. Strip out everything else and focus on the things that a
 - Save to a specified folder
 - Copy to clipboard
 - S3 support
+- img.fish upload
 
 ## Strip
 
-Everything not needed for the above, including uploaders other than S3, OCR, background remover, photo editor, image effects, tools, updater, and history, subject to dependency analysis. A crate is only removed once nothing kept depends on it, or that dependency is cut first.
+Everything not needed for the above, including uploaders other than S3 and img.fish, OCR, background remover, photo editor, image effects, tools, updater, and history, subject to dependency analysis. A crate is only removed once nothing kept depends on it, or that dependency is cut first.
 
 ## Approach
 

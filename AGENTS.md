@@ -18,7 +18,7 @@ Pull with `git pull --no-rebase --ff-only origin main` before starting work. Che
 
 ShareX-Lite follows the [grow-together](https://github.com/BriarForge/skills/tree/main/grow-together) skill for Native Shell (`longbridge/nsh`). Load it before touching anything NSH does.
 
-- A limitation, bug or slow path whose cause is inside NSH is fixed in the fork, [KovaForge/nsh](https://github.com/KovaForge/nsh) branch `kovaforge/sharex-lite`, not worked around in `crates/sharex-nsh`. One fix per commit with tests, `FORK PATCH: #<issue>` comments in upstream files, and a row in the fork's `PATCHES.md`.
+- A limitation, bug or slow path whose cause is inside NSH is fixed in the fork, [ShareX/nsh](https://github.com/ShareX/nsh) branch `sharex-lite`, not worked around in `crates/sharex-nsh`. One fix per commit with tests, `FORK PATCH: #<issue>` comments in upstream files, and a row in the fork's `PATCHES.md`.
 - Move the `[patch.crates-io]` pin in the root `Cargo.toml` to the new full commit hash in the same round. Never pin a branch name.
 - Build and run the result on Linux, Windows (`ssh sharex-nb1`) and macOS (`ssh meepbook`), and say which you did not.
-- Prepare reusable patches for upstream, but opening an upstream PR is the owner's call.
+- A fix for a genuine NSH limitation that others can use goes upstream once it is fully tested: a PR to `longbridge/nsh` from a `ShareX/nsh` branch cut from upstream main, with a test that fails without the fix. ShareX org rules apply to those commits and PRs: McoreD only, no `Co-Authored-By` or AI mentions.

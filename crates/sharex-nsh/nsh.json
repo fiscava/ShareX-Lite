@@ -1,0 +1,7 @@
+{
+  "name": "ShareX-Lite",
+  "id": "com.kovaforge.sharex-lite",
+  "appearance": "system",
+  "rust": ".",
+  "root": "App"
+}

@@ -2,7 +2,7 @@
 
 use crate::hotkeys::{
     default_input_key_for_job, ensure_lite_hotkey_slots, format_hotkey, hotkey_from_nsh_event,
-    is_lite_hotkey_job, sync_global_shortcuts, unregister_all_active_hotkeys,
+    is_lite_hotkey_job, parse_hotkey_str, sync_global_shortcuts, unregister_all_active_hotkeys,
 };
 use crate::hotkeys_wayland;
 use crate::state::{AppController, HotkeyRegStatus};
@@ -630,8 +630,7 @@ pub fn hotkeys_dialog(ctrl: AppController) -> impl IntoElement {
         .on_open_change(move |ev| {
             ui_sig.hotkeys_open.set(ev.open);
             if !ev.open {
-                ui_sig.hotkey_capture_idx.set(None);
-                ui_sig.hotkey_capture_preview.set(None);
+                clear_capture_signals(ui_sig);
                 ctrl_close.core.lock().unwrap().save_all();
                 sync_global_shortcuts(&ctrl_close);
             }
@@ -639,13 +638,44 @@ pub fn hotkeys_dialog(ctrl: AppController) -> impl IntoElement {
         .content(move || hotkeys_content(ctrl.clone()))
 }
 
+fn clear_capture_signals(ui_sig: crate::state::UiSignals) {
+    ui_sig.hotkey_capture_idx.set(None);
+    ui_sig.hotkey_capture_preview.set(None);
+    ui_sig.hotkey_manual_error.set(None);
+}
+
+fn commit_hotkey_at(ctrl: &AppController, idx: usize, info: HotkeyInfo) {
+    if let Some(ui_sig) = ctrl.try_ui() {
+        clear_capture_signals(ui_sig);
+    }
+    update_config(ctrl, true, |g| {
+        if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
+            h.hotkey_info = info;
+        }
+    });
+    sync_global_shortcuts(ctrl);
+}
+
+fn apply_manual_hotkey(ctrl: &AppController, idx: usize) {
+    let Some(ui_sig) = ctrl.try_ui() else {
+        return;
+    };
+    let raw = ui_sig.hotkey_manual_text.get_untracked();
+    if let Some(info) = parse_hotkey_str(&raw) {
+        commit_hotkey_at(ctrl, idx, info);
+    } else {
+        ui_sig
+            .hotkey_manual_error
+            .set(Some("Enter a shortcut like Ctrl+Shift+F1, Shift+PrintScreen, or F9.".into()));
+    }
+}
+
 fn cancel_capture(ctrl: &AppController) {
     let Some(ui_sig) = ctrl.try_ui() else {
         return;
     };
     if ui_sig.hotkey_capture_idx.get_untracked().is_some() {
-        ui_sig.hotkey_capture_idx.set(None);
-        ui_sig.hotkey_capture_preview.set(None);
+        clear_capture_signals(ui_sig);
         sync_global_shortcuts(ctrl);
     }
 }
@@ -707,55 +737,6 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
         .p_4()
         .gap_3()
         .bg(move || theme().background)
-        .focusable(true)
-        .element_ref(&capture_ref)
-        .capture_keys(move || {
-            if ui_sig.hotkey_capture_idx.get().is_some() {
-                KeyCapture::All
-            } else {
-                KeyCapture::None
-            }
-        })
-        .on_key_down(move |ev: &KeyEvent| {
-            let Some(idx) = ui_sig.hotkey_capture_idx.get_untracked() else {
-                return;
-            };
-            if ev.key == "Escape" {
-                ui_sig.hotkey_capture_idx.set(None);
-                ui_sig.hotkey_capture_preview.set(None);
-                update_config(&ctrl_key, true, |g| {
-                    if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                        h.hotkey_info = HotkeyInfo::default();
-                    }
-                });
-                sync_global_shortcuts(&ctrl_key);
-                return;
-            }
-            let (info, completed) = hotkey_from_nsh_event(ev);
-            if !completed {
-                ui_sig.hotkey_capture_preview.set(Some(info));
-                return;
-            }
-            ui_sig.hotkey_capture_idx.set(None);
-            ui_sig.hotkey_capture_preview.set(None);
-            update_config(&ctrl_key, true, |g| {
-                if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                    h.hotkey_info = info;
-                }
-            });
-            sync_global_shortcuts(&ctrl_key);
-        })
-        .on_key_up(move |ev: &KeyEvent| {
-            if ui_sig.hotkey_capture_idx.get_untracked().is_none() {
-                return;
-            }
-            let (info, completed) = hotkey_from_nsh_event(ev);
-            if !completed {
-                let empty = info.hotkey.key_code() == 0 && !info.win;
-                ui_sig.hotkey_capture_preview.set((!empty).then_some(info));
-            }
-            let _ = &ctrl_key_up;
-        })
         .child(
             view()
                 .flex_row()
@@ -801,8 +782,7 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                             sync_global_shortcuts(&ctrl_reset_all);
                         }))
                         .child(ui::primary_btn("Save", move || {
-                            ui_sig.hotkey_capture_idx.set(None);
-                            ui_sig.hotkey_capture_preview.set(None);
+                            clear_capture_signals(ui_sig);
                             ctrl_done.core.lock().unwrap().save_all();
                             sync_global_shortcuts(&ctrl_done);
                             ui_sig.hotkeys_open.set(false);
@@ -810,7 +790,44 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                 ),
         )
         .child(
+            // Dedicated focus target for live key capture so typing in the inline manual chord
+            // input inside the scroll list never bubbles into `on_key_down`.
             view()
+                .focusable(true)
+                .element_ref(&capture_ref)
+                .capture_keys(move || {
+                    if ui_sig.hotkey_capture_idx.get().is_some() {
+                        KeyCapture::All
+                    } else {
+                        KeyCapture::None
+                    }
+                })
+                .on_key_down(move |ev: &KeyEvent| {
+                    let Some(idx) = ui_sig.hotkey_capture_idx.get_untracked() else {
+                        return;
+                    };
+                    if ev.key == "Escape" {
+                        commit_hotkey_at(&ctrl_key, idx, HotkeyInfo::default());
+                        return;
+                    }
+                    let (info, completed) = hotkey_from_nsh_event(ev);
+                    if !completed {
+                        ui_sig.hotkey_capture_preview.set(Some(info));
+                        return;
+                    }
+                    commit_hotkey_at(&ctrl_key, idx, info);
+                })
+                .on_key_up(move |ev: &KeyEvent| {
+                    if ui_sig.hotkey_capture_idx.get_untracked().is_none() {
+                        return;
+                    }
+                    let (info, completed) = hotkey_from_nsh_event(ev);
+                    if !completed {
+                        let empty = info.hotkey.key_code() == 0 && !info.win;
+                        ui_sig.hotkey_capture_preview.set((!empty).then_some(info));
+                    }
+                    let _ = &ctrl_key_up;
+                })
                 .px_3()
                 .py_2()
                 .rounded(px(8.0))
@@ -907,6 +924,7 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                     let capturing = ui_sig.hotkey_capture_idx.get();
                     let preview = ui_sig.hotkey_capture_preview.get();
                     let statuses = ui_sig.hotkey_statuses.get();
+                    let conflict_reasons = ui_sig.hotkey_conflict_reasons.get();
 
                     let ctrl_disable = ctrl_list.clone();
                     let ctrl_fs = ctrl_list.clone();
@@ -987,6 +1005,9 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                                 let ctrl_clear = ctrl_item.clone();
                                 let ctrl_remove = ctrl_item.clone();
                                 let ctrl_gif = ctrl_item.clone();
+                                let ctrl_apply = ctrl_item.clone();
+                                let ctrl_submit = ctrl_item.clone();
+                                let ctrl_cancel = ctrl_item.clone();
                                 let is_capturing = capturing == Some(idx);
 
                                 let button_label = if is_capturing {
@@ -1008,137 +1029,189 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                                         HotkeyRegStatus::NotConfigured
                                     }
                                 });
-                                let (badge_text, badge_color) = status_badge(reg_status, disable_all);
+                                let (badge_base, badge_color) = status_badge(reg_status, disable_all);
+                                let badge_label = if !disable_all && reg_status == HotkeyRegStatus::Failed
+                                    && let Some(reason) = conflict_reasons.get(&idx)
+                                {
+                                    format!("{badge_base} · {reason}")
+                                } else {
+                                    badge_base.to_string()
+                                };
 
                                 view()
                                     .p_3()
+                                    .gap_2()
                                     .rounded(px(8.0))
                                     .border_1()
                                     .border_color(move || {
                                         if is_capturing { theme().primary } else { theme().border }
                                     })
                                     .bg(move || theme().card)
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
                                     .child(
                                         view()
-                                            .flex_1()
-                                            .gap(px(2.0))
-                                            .child(
-                                                text(label)
-                                                    .text_sm()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(move || theme().foreground),
-                                            )
-                                            .child(
-                                                text(badge_text)
-                                                    .text_xs()
-                                                    .text_color(badge_color),
-                                            ),
-                                    )
-                                    .when(
-                                        matches!(job, HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF),
-                                        move |v| {
-                                            let is_gif = job == HotkeyType::ScreenRecorderGIF;
-                                            let c = ctrl_gif.clone();
-                                            v.child(ui::pill_btn(
-                                                if is_gif { "GIF" } else { "MP4" },
-                                                move || is_gif,
-                                                move || {
-                                                    cancel_capture(&c);
-                                                    update_config(&c, true, |g| {
-                                                        if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                                                            h.task_settings.job = if is_gif {
-                                                                HotkeyType::ScreenRecorder
-                                                            } else {
-                                                                HotkeyType::ScreenRecorderGIF
-                                                            };
-                                                        }
-                                                    });
-                                                    sync_global_shortcuts(&c);
-                                                },
-                                            ))
-                                        },
-                                    )
-                                    .child(
-                                        nsh_base::button()
-                                            .selected(move || is_capturing)
-                                            .on_press(move || {
-                                                if ui_sig.hotkey_capture_idx.get_untracked() == Some(idx) {
-                                                    ui_sig.hotkey_capture_idx.set(None);
-                                                    ui_sig.hotkey_capture_preview.set(None);
-                                                    sync_global_shortcuts(&ctrl_cap);
-                                                } else {
-                                                    unregister_all_active_hotkeys();
-                                                    ui_sig.hotkey_capture_preview.set(None);
-                                                    ui_sig.hotkey_capture_idx.set(Some(idx));
-                                                    capture_ref.focus();
-                                                }
-                                            })
-                                            .h(px(28.0))
-                                            .w(px(164.0))
-                                            .px_3()
-                                            .rounded(px(6.0))
-                                            .border_1()
-                                            .border_color(move || {
-                                                if is_capturing { theme().primary } else { theme().input }
-                                            })
-                                            .bg(move || {
-                                                if is_capturing { theme().accent } else { theme().background }
-                                            })
-                                            .hover(|s| s.opacity(0.92))
                                             .flex_row()
                                             .items_center()
-                                            .justify_center()
+                                            .justify_between()
+                                            .gap_2()
                                             .child(
-                                                text(button_label)
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(move || {
-                                                        if is_capturing {
-                                                            theme().primary
-                                                        } else if info.is_valid() {
-                                                            theme().foreground
+                                                view()
+                                                    .flex_1()
+                                                    .gap(px(2.0))
+                                                    .child(
+                                                        text(label)
+                                                            .text_sm()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(move || theme().foreground),
+                                                    )
+                                                    .child(
+                                                        text(badge_label)
+                                                            .text_xs()
+                                                            .text_color(badge_color),
+                                                    ),
+                                            )
+                                            .when(
+                                                matches!(job, HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF),
+                                                move |v| {
+                                                    let is_gif = job == HotkeyType::ScreenRecorderGIF;
+                                                    let c = ctrl_gif.clone();
+                                                    v.child(ui::pill_btn(
+                                                        if is_gif { "GIF" } else { "MP4" },
+                                                        move || is_gif,
+                                                        move || {
+                                                            cancel_capture(&c);
+                                                            update_config(&c, true, |g| {
+                                                                if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
+                                                                    h.task_settings.job = if is_gif {
+                                                                        HotkeyType::ScreenRecorder
+                                                                    } else {
+                                                                        HotkeyType::ScreenRecorderGIF
+                                                                    };
+                                                                }
+                                                            });
+                                                            sync_global_shortcuts(&c);
+                                                        },
+                                                    ))
+                                                },
+                                            )
+                                            .child(
+                                                nsh_base::button()
+                                                    .selected(move || is_capturing)
+                                                    .on_press(move || {
+                                                        if ui_sig.hotkey_capture_idx.get_untracked() == Some(idx) {
+                                                            clear_capture_signals(ui_sig);
+                                                            sync_global_shortcuts(&ctrl_cap);
                                                         } else {
-                                                            theme().muted_foreground
+                                                            unregister_all_active_hotkeys();
+                                                            ui_sig.hotkey_capture_preview.set(None);
+                                                            ui_sig.hotkey_manual_error.set(None);
+                                                            ui_sig.hotkey_manual_text.set(if info.is_valid() {
+                                                                format_hotkey(info)
+                                                            } else {
+                                                                String::new()
+                                                            });
+                                                            ui_sig.hotkey_capture_idx.set(Some(idx));
+                                                            capture_ref.focus();
                                                         }
                                                     })
-                                                    .truncate(),
-                                            ),
+                                                    .h(px(28.0))
+                                                    .w(px(164.0))
+                                                    .px_3()
+                                                    .rounded(px(6.0))
+                                                    .border_1()
+                                                    .border_color(move || {
+                                                        if is_capturing { theme().primary } else { theme().input }
+                                                    })
+                                                    .bg(move || {
+                                                        if is_capturing { theme().accent } else { theme().background }
+                                                    })
+                                                    .hover(|s| s.opacity(0.92))
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(
+                                                        text(button_label)
+                                                            .text_xs()
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(move || {
+                                                                if is_capturing {
+                                                                    theme().primary
+                                                                } else if info.is_valid() {
+                                                                    theme().foreground
+                                                                } else {
+                                                                    theme().muted_foreground
+                                                                }
+                                                            })
+                                                            .truncate(),
+                                                    ),
+                                            )
+                                            .child(ui::pill_btn("Reset", || false, move || {
+                                                let default_key = default_input_key_for_job(job);
+                                                commit_hotkey_at(&ctrl_row, idx, HotkeyInfo::new(default_key));
+                                            }))
+                                            .child(ui::pill_btn("Clear", || false, move || {
+                                                commit_hotkey_at(&ctrl_clear, idx, HotkeyInfo::new(InputKey::NONE));
+                                            }))
+                                            .child(ui::pill_btn("Remove", || false, move || {
+                                                clear_capture_signals(ui_sig);
+                                                update_config(&ctrl_remove, true, |g| {
+                                                    if idx < g.hotkeys.hotkeys.len() {
+                                                        g.hotkeys.hotkeys.remove(idx);
+                                                    }
+                                                });
+                                                sync_global_shortcuts(&ctrl_remove);
+                                            })),
                                     )
-                                    .child(ui::pill_btn("Reset", || false, move || {
-                                        ui_sig.hotkey_capture_idx.set(None);
-                                        ui_sig.hotkey_capture_preview.set(None);
-                                        let default_key = default_input_key_for_job(job);
-                                        update_config(&ctrl_row, true, |g| {
-                                            if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                                                h.hotkey_info = HotkeyInfo::new(default_key);
-                                            }
-                                        });
-                                        sync_global_shortcuts(&ctrl_row);
-                                    }))
-                                    .child(ui::pill_btn("Clear", || false, move || {
-                                        ui_sig.hotkey_capture_idx.set(None);
-                                        ui_sig.hotkey_capture_preview.set(None);
-                                        update_config(&ctrl_clear, true, |g| {
-                                            if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                                                h.hotkey_info = HotkeyInfo::new(InputKey::NONE);
-                                            }
-                                        });
-                                        sync_global_shortcuts(&ctrl_clear);
-                                    }))
-                                    .child(ui::pill_btn("Remove", || false, move || {
-                                        ui_sig.hotkey_capture_idx.set(None);
-                                        ui_sig.hotkey_capture_preview.set(None);
-                                        update_config(&ctrl_remove, true, |g| {
-                                            if idx < g.hotkeys.hotkeys.len() {
-                                                g.hotkeys.hotkeys.remove(idx);
-                                            }
-                                        });
-                                        sync_global_shortcuts(&ctrl_remove);
-                                    }))
+                                    .when(is_capturing, move |v| {
+                                        v.child(
+                                            view()
+                                                .pt_2()
+                                                .gap_1()
+                                                .border_t_1()
+                                                .border_color(move || theme().border)
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .child(
+                                                            text("Or type chord (if desktop intercepts it):")
+                                                                .text_xs()
+                                                                .text_color(move || theme().muted_foreground),
+                                                        )
+                                                        .child(
+                                                            ui::styled_input(
+                                                                move || ui_sig.hotkey_manual_text.get(),
+                                                                "Ctrl+Shift+F1",
+                                                                move |val| {
+                                                                    ui_sig.hotkey_manual_text.set(val.to_owned());
+                                                                    ui_sig.hotkey_manual_error.set(None);
+                                                                },
+                                                            )
+                                                            .on_submit(move |val: &str| {
+                                                                ui_sig.hotkey_manual_text.set(val.to_owned());
+                                                                apply_manual_hotkey(&ctrl_submit, idx);
+                                                            })
+                                                            .flex_1(),
+                                                        )
+                                                        .child(ui::primary_btn("Apply", move || {
+                                                            apply_manual_hotkey(&ctrl_apply, idx);
+                                                        }))
+                                                        .child(ui::secondary_btn("Cancel", move || {
+                                                            cancel_capture(&ctrl_cancel);
+                                                        })),
+                                                )
+                                                .child(dynamic(move || {
+                                                    if let Some(err) = ui_sig.hotkey_manual_error.get() {
+                                                        text(err)
+                                                            .text_xs()
+                                                            .text_color(move || theme().destructive)
+                                                            .into_element()
+                                                    } else {
+                                                        view().into_element()
+                                                    }
+                                                })),
+                                        )
+                                    })
                             }
                         }))
                 })),

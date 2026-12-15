@@ -357,6 +357,132 @@ pub fn format_hotkey(info: HotkeyInfo) -> String {
     parts.join("+")
 }
 
+fn vk_from_manual_token(token: &str) -> Option<i32> {
+    let lower = token.to_ascii_lowercase();
+    let named = match lower.as_str() {
+        "print" | "printscreen" | "prtsc" | "prtscr" | "prntscrn" | "sysrq" => Some(44),
+        "esc" | "escape" => Some(27),
+        "space" | "spacebar" => Some(32),
+        "enter" | "return" | "ret" => Some(13),
+        "tab" => Some(9),
+        "backspace" | "bksp" => Some(8),
+        "ins" | "insert" => Some(45),
+        "del" | "delete" => Some(46),
+        "home" => Some(36),
+        "end" => Some(35),
+        "pgup" | "pageup" | "page_up" => Some(33),
+        "pgdn" | "pagedown" | "page_down" => Some(34),
+        "left" | "arrowleft" => Some(37),
+        "up" | "arrowup" => Some(38),
+        "right" | "arrowright" => Some(39),
+        "down" | "arrowdown" => Some(40),
+        "pause" | "break" => Some(19),
+        "capslock" | "caps_lock" | "caps" => Some(20),
+        "numlock" | "num_lock" => Some(144),
+        "scrolllock" | "scroll_lock" | "scroll" => Some(145),
+        "plus" | "=" | "equal" => Some(187),
+        "minus" | "-" => Some(189),
+        "comma" | "," => Some(188),
+        "period" | "dot" | "." => Some(190),
+        "slash" | "/" => Some(191),
+        "backslash" | "\\" => Some(220),
+        "semicolon" | ";" => Some(186),
+        "quote" | "apostrophe" | "'" => Some(222),
+        "grave" | "backquote" | "`" | "~" => Some(192),
+        "bracketleft" | "[" => Some(219),
+        "bracketright" | "]" => Some(221),
+        "numpad*" | "kp_multiply" => Some(106),
+        "numpad+" | "kp_add" => Some(107),
+        "numpad-" | "kp_subtract" => Some(109),
+        "numpad." | "kp_decimal" => Some(110),
+        "numpad/" | "kp_divide" => Some(111),
+        "volumemute" | "mute" => Some(173),
+        "volumedown" => Some(174),
+        "volumeup" => Some(175),
+        "medianext" => Some(176),
+        "mediaprev" | "mediaprevious" => Some(177),
+        "mediastop" => Some(178),
+        "mediaplaypause" | "playpause" => Some(179),
+        _ => None,
+    };
+    if named.is_some() {
+        return named;
+    }
+    if let Some(rest) = lower.strip_prefix('f')
+        && let Ok(n) = rest.parse::<i32>()
+        && (1..=24).contains(&n)
+    {
+        return Some(111 + n);
+    }
+    if let Some(rest) = lower.strip_prefix("numpad").or_else(|| lower.strip_prefix("num"))
+        && rest.len() == 1
+        && let Some(ch) = rest.chars().next()
+        && ch.is_ascii_digit()
+    {
+        return Some(96 + (ch as i32 - '0' as i32));
+    }
+    if token.len() == 1 {
+        let ch = token.chars().next()?;
+        if ch.is_ascii_alphabetic() {
+            return Some(ch.to_ascii_uppercase() as i32);
+        }
+        if ch.is_ascii_digit() {
+            return Some(ch as i32);
+        }
+    }
+    InputKey::key_from_name(token).filter(|&vk| {
+        vk != 0
+            && vk != InputKey::CONTROL_KEY
+            && vk != InputKey::SHIFT_KEY
+            && vk != InputKey::MENU
+    })
+}
+
+/// Parses a human-written shortcut chord such as `"Ctrl+Shift+F1"`, `"CTRL SHIFT, Print"`,
+/// or `"Super+Space"` into a valid [`HotkeyInfo`].
+pub fn parse_hotkey_str(raw: &str) -> Option<HotkeyInfo> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Support trailing `+` key (e.g. `Ctrl++` or `Ctrl + +`).
+    let (body, trailing_plus) = if let Some(prefix) = trimmed.strip_suffix("++") {
+        (prefix, true)
+    } else if let Some(prefix) = trimmed.strip_suffix(" +") {
+        (prefix, true)
+    } else {
+        (trimmed, false)
+    };
+
+    let mut ctrl = false;
+    let mut shift = false;
+    let mut alt = false;
+    let mut win = false;
+    let mut key_vk: Option<i32> = if trailing_plus { Some(187) } else { None };
+
+    for part in body.split(['+', ',', ' ', '\t']).map(str::trim).filter(|s| !s.is_empty()) {
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => ctrl = true,
+            "shift" => shift = true,
+            "alt" | "option" | "opt" => alt = true,
+            "super" | "win" | "windows" | "meta" | "cmd" | "command" => win = true,
+            _ => {
+                if key_vk.is_some() {
+                    return None;
+                }
+                key_vk = Some(vk_from_manual_token(part)?);
+            }
+        }
+    }
+
+    let vk = key_vk?;
+    let info = HotkeyInfo {
+        hotkey: InputKey::new(vk, ctrl, shift, alt),
+        win,
+    };
+    info.is_valid().then_some(info)
+}
+
 /// Unregisters all OS/compositor shortcuts (used while capturing a new hotkey or shutting down).
 pub fn unregister_all_active_hotkeys() {
     unregister_all_global_shortcuts();
@@ -389,21 +515,24 @@ pub fn sync_global_shortcuts(ctrl: &AppController) {
 
     #[cfg(target_os = "linux")]
     if hotkeys_wayland::is_hyprland_ipc_available() {
-        let statuses = hotkeys_wayland::sync_hyprland_hotkeys(&hotkeys, disabled, &launch);
+        let (statuses, reasons) = hotkeys_wayland::sync_hyprland_hotkeys(&hotkeys, disabled, &launch);
         if let Some(ui) = ctrl.try_ui() {
             ui.hotkey_statuses.set(statuses);
+            ui.hotkey_conflict_reasons.set(reasons);
         }
         return;
     }
 
     let wayland = hotkeys_wayland::is_wayland_session();
     let mut initial_statuses = HashMap::new();
+    let initial_reasons = HashMap::new();
     if disabled {
         for (idx, _) in &hotkeys {
             initial_statuses.insert(*idx, HotkeyRegStatus::NotConfigured);
         }
         if let Some(ui) = ctrl.try_ui() {
             ui.hotkey_statuses.set(initial_statuses);
+            ui.hotkey_conflict_reasons.set(initial_reasons);
         }
         return;
     }
@@ -441,6 +570,7 @@ pub fn sync_global_shortcuts(ctrl: &AppController) {
 
     if let Some(ui) = ctrl.try_ui() {
         ui.hotkey_statuses.set(initial_statuses);
+        ui.hotkey_conflict_reasons.set(initial_reasons);
     }
 
     for (idx, stroke_log, answer) in pending {
@@ -463,6 +593,13 @@ pub fn sync_global_shortcuts(ctrl: &AppController) {
                 if let Some(ui) = ctrl.try_ui() {
                     ui.hotkey_statuses.update(|map| {
                         map.insert(idx, status);
+                    });
+                    ui.hotkey_conflict_reasons.update(|map| {
+                        if status == HotkeyRegStatus::Failed {
+                            map.insert(idx, "In use by another shortcut or app".to_string());
+                        } else {
+                            map.remove(&idx);
+                        }
                     });
                 }
             });
@@ -623,5 +760,32 @@ mod tests {
         slots[2].task_settings.job = HotkeyType::ScreenRecorderGIF;
         ensure_lite_hotkey_slots(&mut slots);
         assert_eq!(slots.len(), 3);
+    }
+
+    #[test]
+    fn parses_manual_hotkey_chords() {
+        let f1 = parse_hotkey_str("Ctrl+Shift+F1").unwrap();
+        assert_eq!(format_hotkey(f1), "Ctrl+Shift+F1");
+        assert_eq!(to_nsh_keystroke(f1).as_deref(), Some("ctrl+shift+f1"));
+
+        let f1_ws = parse_hotkey_str("ctrl + shift + f1").unwrap();
+        assert_eq!(f1, f1_ws);
+
+        let hypr_style = parse_hotkey_str("CTRL SHIFT, Print").unwrap();
+        assert_eq!(format_hotkey(hypr_style), "Ctrl+Shift+PrintScreen");
+
+        let plus = parse_hotkey_str("Ctrl++").unwrap();
+        assert_eq!(format_hotkey(plus), "Ctrl+=");
+        assert_eq!(to_nsh_keystroke(plus).as_deref(), Some("ctrl+plus"));
+
+        let minus = parse_hotkey_str("Ctrl+-").unwrap();
+        assert_eq!(format_hotkey(minus), "Ctrl+-");
+
+        let super_space = parse_hotkey_str("Super+Alt+Space").unwrap();
+        assert_eq!(format_hotkey(super_space), "Alt+Super+Space");
+
+        assert!(parse_hotkey_str("").is_none());
+        assert!(parse_hotkey_str("Ctrl+Shift").is_none());
+        assert!(parse_hotkey_str("Ctrl+NotAKey").is_none());
     }
 }

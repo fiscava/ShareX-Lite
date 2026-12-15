@@ -428,6 +428,25 @@ pub fn classify_hypr_key(existing_binds: &[HyprBind], modmask: u32, key: &str, d
     }
 }
 
+pub fn conflict_owner(existing_binds: &[HyprBind], modmask: u32, key: &str) -> Option<String> {
+    existing_binds
+        .iter()
+        .find(|b| {
+            b.modmask == modmask
+                && b.key.eq_ignore_ascii_case(key)
+                && !b.description.ends_with(SHAREX_LITE_TAG)
+        })
+        .map(|b| {
+            let desc = b.description.trim();
+            if !desc.is_empty() {
+                desc.to_string()
+            } else {
+                format!("{} {}", b.dispatcher, b.arg).trim().to_string()
+            }
+        })
+        .filter(|s| !s.is_empty())
+}
+
 #[derive(Clone, Debug)]
 enum OwnedHyprBind {
     Keyword { mods: String, key: String },
@@ -489,14 +508,15 @@ pub fn sync_hyprland_hotkeys(
     hotkeys: &[(usize, HotkeySettings)],
     disabled: bool,
     launch: &LaunchOptions,
-) -> HashMap<usize, HotkeyRegStatus> {
+) -> (HashMap<usize, HotkeyRegStatus>, HashMap<usize, String>) {
     unbind_hyprland_owned();
     let mut statuses = HashMap::new();
+    let mut reasons = HashMap::new();
     if disabled {
         for (idx, _) in hotkeys {
             statuses.insert(*idx, HotkeyRegStatus::NotConfigured);
         }
-        return statuses;
+        return (statuses, reasons);
     }
     let Some(sock) = hypr_socket_path() else {
         for (idx, hk) in hotkeys {
@@ -507,7 +527,7 @@ pub fn sync_hyprland_hotkeys(
             };
             statuses.insert(*idx, st);
         }
-        return statuses;
+        return (statuses, reasons);
     };
 
     let mut known_binds = hypr_send(&sock, "j/binds")
@@ -523,11 +543,13 @@ pub fn sync_hyprland_hotkeys(
         }
         let Some(key) = xkb_keysym(hk.hotkey_info.hotkey.key_code()) else {
             statuses.insert(*idx, HotkeyRegStatus::Failed);
+            reasons.insert(*idx, "Unsupported key for Hyprland IPC".to_string());
             continue;
         };
         let modmask = hypr_modmask(&hk.hotkey_info);
         if held.iter().any(|(m, k)| *m == modmask && k.eq_ignore_ascii_case(key)) {
             statuses.insert(*idx, HotkeyRegStatus::Failed);
+            reasons.insert(*idx, "Duplicate shortcut in ShareX-Lite".to_string());
             continue;
         }
         let desc = sanitize_hypr_description(&hk.task_settings.display_name());
@@ -540,11 +562,19 @@ pub fn sync_hyprland_hotkeys(
             let _ = hypr_send(&sock, &format!("/eval hl.unbind(\"{}\")", lua_escape(&chord)));
             known_binds.retain(|b| !(b.modmask == modmask && b.key.eq_ignore_ascii_case(key)));
         } else if state == HyprKeyState::TakenByOther {
+            let owner = conflict_owner(&known_binds, modmask, key);
             log::warn!(
-                "hotkey {} not bound: chord already in use by Hyprland",
-                crate::hotkeys::format_hotkey(hk.hotkey_info)
+                "hotkey {} not bound: chord already in use by Hyprland{}",
+                crate::hotkeys::format_hotkey(hk.hotkey_info),
+                owner.as_deref().map(|o| format!(" ({o})")).unwrap_or_default(),
             );
             statuses.insert(*idx, HotkeyRegStatus::Failed);
+            reasons.insert(
+                *idx,
+                owner
+                    .map(|o| format!("In use by: {o}"))
+                    .unwrap_or_else(|| "Already in use by Hyprland".to_string()),
+            );
             continue;
         }
 
@@ -583,11 +613,12 @@ pub fn sync_hyprland_hotkeys(
             statuses.insert(*idx, HotkeyRegStatus::Registered);
         } else {
             statuses.insert(*idx, HotkeyRegStatus::Failed);
+            reasons.insert(*idx, "Hyprland rejected binding".to_string());
         }
     }
 
     HYPR_STORE.lock().unwrap().owned.extend(newly_owned);
-    statuses
+    (statuses, reasons)
 }
 
 #[cfg(test)]
@@ -622,6 +653,10 @@ mod tests {
         assert_eq!(
             classify_hypr_key(&binds, HYPR_MOD_SHIFT, "Print", "Screen recording (ShareX-Lite)"),
             HyprKeyState::TakenByOther
+        );
+        assert_eq!(
+            conflict_owner(&binds, HYPR_MOD_SHIFT, "Print").as_deref(),
+            Some("Omarchy screenshot")
         );
         assert_eq!(
             classify_hypr_key(&binds, HYPR_MOD_CTRL, "F9", "Capture region (ShareX-Lite)"),

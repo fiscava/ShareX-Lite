@@ -70,7 +70,7 @@ nsh-platform-windows = { git = "https://github.com/KovaForge/nsh.git", rev = "e4
 
 [profile.dev]
 # Keep workspace crates at opt-level 0 for fast incremental UI rebuilds; hot imaging/rendering workspace crates and
-# third-party dependencies are optimized below so GPUI stays responsive.
+# third-party dependencies are optimized below so the NSH UI stays responsive.
 opt-level = 0
 # Full debug info made `target/` grow to 70+ GB on a developer machine (every rebuild of every test binary keeps its own
 # copy). Line tables are enough for backtraces and panics. Use `--profile debug-full` when a debugger needs variables.

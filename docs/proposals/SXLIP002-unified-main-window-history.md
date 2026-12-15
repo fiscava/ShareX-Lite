@@ -1,6 +1,6 @@
 # SXLIP002: Unified main window history
 
-Status: Proposed, 15 December 2026
+Status: Approved, 15 December 2026
 
 ## Why
 
@@ -63,8 +63,8 @@ Right-click / keyboard actions work identically on fresh and historical items:
 4. Add the compact search bar, media-type filter, favorites toggle, and bounded LRU thumbnail cache to the main window.
 5. Remove all remaining History / Image History / Stats hotkeys, menus, and standalone window settings.
 
-## Open questions
+## Resolved decisions
 
-1. **Default ordering:** Newest captures at the top (recommended) vs oldest at the top? (Initial direction: newest captures at the top.)
-2. **Default view:** Start in Thumbnail grid with a 1-click toggle to List + Preview (recommended)? (Initial direction: Thumbnail grid.)
-3. **Unsaved clipboard-only captures:** Show them for the current session only (recommended), or skip showing them once copied? (Initial direction: show in memory for the current session only, cleared on restart.)
+1. **Default ordering:** Most recent item at the top (newest first).
+2. **Default view:** Thumbnail grid by default (with 1-click toggle to List + Preview).
+3. **Unsaved clipboard-only captures:** Show in the main window in memory for the current session only; disappear on next application start (not written to `History.db`).

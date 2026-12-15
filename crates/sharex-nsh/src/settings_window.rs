@@ -713,7 +713,7 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
     let hypr_live = {
         #[cfg(target_os = "linux")]
         {
-            hotkeys_wayland::is_hyprland_ipc_available()
+            hotkeys_wayland::current_compositor() == sharex_session::Compositor::Hyprland
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -887,7 +887,7 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                             .justify_between()
                             .child(
                                 text(if hypr_live {
-                                    "Hyprland IPC binds free shortcuts live; optional static bindings:"
+                                    "Hyprland binds free shortcuts live through the portal; optional static bindings:"
                                 } else {
                                     "Wayland compositor bindings (via sharex-trigger):"
                                 })

@@ -1,11 +1,11 @@
-//! Proves the Native Shell crates the product builds are the KovaForge fork's copy, not the crates.io
+//! Proves the Native Shell crates the product builds are the ShareX/nsh fork's copy, not the crates.io
 //! one (the `grow-together` rule: a patch the product does not build is not a fix).
 
 use std::path::Path;
 
 /// The fork and the commit the product pins.
-const FORK: &str = "github.com/KovaForge/nsh.git";
-const PIN: &str = "e41af5300bb72cd0c862c2b25a0a4c492adefb1b";
+const FORK: &str = "github.com/ShareX/nsh.git";
+const PIN: &str = "7caeaaeabedf9ba75576a83de5dcdec4413b0d91";
 
 /// The Native Shell crates that must come from the fork.
 const FORKED: [&str; 5] = [

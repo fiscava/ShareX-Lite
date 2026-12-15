@@ -227,9 +227,7 @@ pub fn to_nsh_keystroke(info: HotkeyInfo) -> Option<String> {
     }
     let key_code = info.hotkey.key_code();
     let key_name = match key_code {
-        // NSH 0.9.0 `desktop::Key` does not expose `PrintScreen` yet; skip OS registration cleanly
-        // (Hyprland IPC or Wayland compositor snippets handle PrintScreen directly).
-        44 => return None,
+        44 => "print".to_string(),
         27 => "escape".to_string(),
         32 => "space".to_string(),
         13 => "enter".to_string(),
@@ -486,21 +484,18 @@ pub fn parse_hotkey_str(raw: &str) -> Option<HotkeyInfo> {
 /// Unregisters all OS/compositor shortcuts (used while capturing a new hotkey or shutting down).
 pub fn unregister_all_active_hotkeys() {
     unregister_all_global_shortcuts();
-    #[cfg(target_os = "linux")]
-    hotkeys_wayland::unbind_hyprland_owned();
 }
 
 /// Releases OS/compositor bindings that live outside NSH after the NSH event loop exits.
 pub fn shutdown_hotkeys() {
-    #[cfg(target_os = "linux")]
-    hotkeys_wayland::unbind_hyprland_owned();
+    unregister_all_global_shortcuts();
 }
 
-/// Registers configured global shortcuts via Hyprland IPC (when running under Hyprland)
-/// or NSH (`register_global_shortcut` for Windows, macOS, X11, and XDG portal desktops).
+/// Registers configured global shortcuts through NSH (`register_global_shortcut`: `RegisterHotKey` on Windows, Carbon on
+/// macOS, the XDG GlobalShortcuts portal on Linux, which the NSH fork also binds in Hyprland).
 pub fn sync_global_shortcuts(ctrl: &AppController) {
     unregister_all_active_hotkeys();
-    let (disabled, hotkeys, launch) = {
+    let (disabled, hotkeys) = {
         let guard = ctrl.core.lock().unwrap();
         let list: Vec<(usize, HotkeySettings)> = guard
             .hotkeys
@@ -510,18 +505,8 @@ pub fn sync_global_shortcuts(ctrl: &AppController) {
             .filter(|(_, h)| is_lite_hotkey_job(h.task_settings.job))
             .map(|(i, h)| (i, h.clone()))
             .collect();
-        (guard.config.disable_hotkeys, list, guard.launch.clone())
+        (guard.config.disable_hotkeys, list)
     };
-
-    #[cfg(target_os = "linux")]
-    if hotkeys_wayland::is_hyprland_ipc_available() {
-        let (statuses, reasons) = hotkeys_wayland::sync_hyprland_hotkeys(&hotkeys, disabled, &launch);
-        if let Some(ui) = ctrl.try_ui() {
-            ui.hotkey_statuses.set(statuses);
-            ui.hotkey_conflict_reasons.set(reasons);
-        }
-        return;
-    }
 
     let wayland = hotkeys_wayland::is_wayland_session();
     let mut initial_statuses = HashMap::new();

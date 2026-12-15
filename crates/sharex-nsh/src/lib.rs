@@ -8,8 +8,6 @@ pub mod hotkeys_wayland;
 pub mod main_window;
 pub mod recording;
 pub mod region;
-#[cfg(all(target_os = "linux", has_gtk4_layer_shell))]
-pub mod region_layer;
 pub mod scrolling;
 pub mod settings_window;
 pub mod state;
@@ -70,6 +68,8 @@ pub fn run_app(opts: state::LaunchOptions, listener: Option<single_instance::sys
     } else {
         APP_ID.to_owned()
     };
+    #[cfg(target_os = "linux")]
+    let desktop_entry = linux_desktop_entry::ensure(&app_id, opts.multi);
     let code: std::process::ExitCode = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<App>().tokens(ui::sharex_tokens())),
         platform::AppOptions {
@@ -82,7 +82,37 @@ pub fn run_app(opts: state::LaunchOptions, listener: Option<single_instance::sys
     )
     .into();
     hotkeys::shutdown_hotkeys();
+    #[cfg(target_os = "linux")]
+    if let Some(path) = desktop_entry.filter(|_| opts.multi) {
+        let _ = std::fs::remove_file(path);
+    }
     code
+}
+
+/// The desktop entry xdg-desktop-portal needs to know the app (it refuses a global shortcuts session for an app id with
+/// no `<app id>.desktop`).
+#[cfg(target_os = "linux")]
+mod linux_desktop_entry {
+    use std::path::PathBuf;
+
+    /// Writes `~/.local/share/applications/<app id>.desktop` when there is none, returning its path when this call made it.
+    pub fn ensure(app_id: &str, multi: bool) -> Option<PathBuf> {
+        let dir = dirs::data_dir()?.join("applications");
+        let path = dir.join(format!("{app_id}.desktop"));
+        if path.exists() {
+            return None;
+        }
+        let exe = std::env::current_exe().ok()?;
+        let exec = exe.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+        let flags = if multi { " -multi" } else { "" };
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={}\nComment=Screen capture and upload\nExec=\"{exec}\"{flags}\nIcon=sharex\nTerminal=false\nNoDisplay=true\nCategories=Utility;\n",
+            crate::APP_TITLE
+        );
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&path, text).ok()?;
+        Some(path)
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
@@ -160,7 +190,7 @@ pub fn App() -> impl IntoElement {
         .child(settings_window::settings_dialog(ctrl.clone()))
         .child(settings_window::hotkeys_dialog(ctrl.clone()))
         .child(settings_window::about_dialog(ctrl.clone()))
-        .child(region::region_fallback_window(ctrl.clone()))
+        .child(region::region_windows(ctrl.clone()))
         .child(scrolling::scrolling_dialog(ctrl.clone()))
         .child(recording::recording_hud_window(ctrl.clone()))
         .child(recording::recording_border_window(ctrl.clone()))
@@ -237,7 +267,8 @@ mod tests {
         let mut list = Vec::new();
         hotkeys::ensure_lite_hotkey_slots(&mut list);
         assert_eq!(list.len(), 3);
-        assert_eq!(hotkeys::to_nsh_keystroke(list[0].hotkey_info), None);
+        // Print Screen is a key of an NSH shortcut (fork patch #2).
+        assert_eq!(hotkeys::to_nsh_keystroke(list[0].hotkey_info).as_deref(), Some("ctrl+print"));
         assert_eq!(
             hotkeys::to_nsh_keystroke(HotkeyInfo::new(InputKey::new(120, true, true, false))).as_deref(),
             Some("ctrl+shift+f9")

@@ -2432,8 +2432,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-base"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "chrono",
  "html5ever",
@@ -2451,8 +2451,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2485,8 +2485,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-engine"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "crossbeam-channel",
  "env_filter",
@@ -2503,8 +2503,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "imagesize 0.15.0",
  "proc-macro2",
@@ -2516,8 +2516,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-apple"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "block2",
  "cc",
@@ -2541,8 +2541,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-linux"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "crossbeam-channel",
  "gtk4",
@@ -2560,8 +2560,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-macos"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -2589,8 +2589,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-windows"
-version = "0.9.0"
-source = "git+https://github.com/KovaForge/nsh.git?rev=e41af5300bb72cd0c862c2b25a0a4c492adefb1b#e41af5300bb72cd0c862c2b25a0a4c492adefb1b"
+version = "0.9.0+kovaforge.1"
+source = "git+https://github.com/ShareX/nsh.git?rev=7caeaaeabedf9ba75576a83de5dcdec4413b0d91#7caeaaeabedf9ba75576a83de5dcdec4413b0d91"
 dependencies = [
  "crossbeam-channel",
  "image",

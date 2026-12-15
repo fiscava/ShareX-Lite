@@ -1,23 +1,14 @@
-//! Wayland compositor hotkey snippet helpers and live Hyprland IPC binding support.
+//! Wayland compositor keybinding snippets for the Settings window.
 //!
-//! On Wayland, NSH's `register_global_shortcut` uses the XDG `GlobalShortcuts` portal
-//! (which cannot bind `PrintScreen` in NSH 0.9.0 and requires an installed `.desktop` entry).
-//! When running directly under Hyprland, `HyprIpc` binds configured chords cleanly over
-//! Hyprland's UNIX socket without overwriting existing user/desktop bindings.
+//! The shortcuts themselves are registered through NSH's `register_global_shortcut`: the desktop portal, and on Hyprland
+//! the fork's `global` binds (see `hotkeys.rs`). These helpers only write the static `sharex-trigger` bindings a user can
+//! paste into a compositor config.
 
-use crate::state::{HotkeyRegStatus, LaunchOptions};
+use crate::state::LaunchOptions;
 use sharex_core::enums::HotkeyType;
 use sharex_core::input_key::HotkeyInfo;
 use sharex_core::settings::HotkeySettings;
 use sharex_session::{Compositor, SessionProfile, SessionType};
-use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::Duration;
-
-const SHAREX_LITE_TAG: &str = "(ShareX-Lite)";
 
 /// Maps a Windows Forms key code to an XKB keysym name (without `XKB_KEY_`).
 pub fn xkb_keysym(key: i32) -> Option<&'static str> {
@@ -140,28 +131,6 @@ pub fn xkb_keysym(key: i32) -> Option<&'static str> {
     })
 }
 
-pub const HYPR_MOD_SHIFT: u32 = 1;
-pub const HYPR_MOD_CTRL: u32 = 4;
-pub const HYPR_MOD_ALT: u32 = 8;
-pub const HYPR_MOD_SUPER: u32 = 64;
-
-pub fn hypr_modmask(info: &HotkeyInfo) -> u32 {
-    let mut mask = 0;
-    if info.hotkey.shift() {
-        mask |= HYPR_MOD_SHIFT;
-    }
-    if info.hotkey.control() {
-        mask |= HYPR_MOD_CTRL;
-    }
-    if info.hotkey.alt() {
-        mask |= HYPR_MOD_ALT;
-    }
-    if info.win {
-        mask |= HYPR_MOD_SUPER;
-    }
-    mask
-}
-
 pub fn hypr_mods_string(info: &HotkeyInfo) -> String {
     let mut parts: Vec<&str> = Vec::with_capacity(4);
     if info.hotkey.control() {
@@ -177,59 +146,6 @@ pub fn hypr_mods_string(info: &HotkeyInfo) -> String {
         parts.push("SUPER");
     }
     parts.join(" ")
-}
-
-pub fn hypr_lua_chord(info: &HotkeyInfo) -> Option<String> {
-    if !info.is_valid() {
-        return None;
-    }
-    let key = xkb_keysym(info.hotkey.key_code())?;
-    let mut parts: Vec<&str> = Vec::with_capacity(5);
-    if info.hotkey.control() {
-        parts.push("CTRL");
-    }
-    if info.hotkey.shift() {
-        parts.push("SHIFT");
-    }
-    if info.hotkey.alt() {
-        parts.push("ALT");
-    }
-    if info.win {
-        parts.push("SUPER");
-    }
-    parts.push(key);
-    Some(parts.join(" + "))
-}
-
-pub fn lua_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\r' | '\n' => out.push(' '),
-            c if c.is_control() => {}
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-pub fn sanitize_hypr_description(desc: &str) -> String {
-    let clean: String = desc
-        .chars()
-        .map(|c| match c {
-            ',' => ';',
-            '\r' | '\n' => ' ',
-            other => other,
-        })
-        .collect();
-    let trimmed = clean.trim();
-    if trimmed.is_empty() {
-        format!("ShareX-Lite {SHAREX_LITE_TAG}")
-    } else {
-        format!("{trimmed} {SHAREX_LITE_TAG}")
-    }
 }
 
 pub fn shell_quote(s: &str) -> String {
@@ -374,260 +290,13 @@ pub fn build_wayland_snippet(hotkeys: &[HotkeySettings], compositor: &Compositor
     lines.join("\n")
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HyprBind {
-    pub modmask: u32,
-    pub key: String,
-    pub dispatcher: String,
-    pub arg: String,
-    pub description: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HyprKeyState {
-    TakenByOther,
-    LeftBehind,
-    Free,
-}
-
-pub fn parse_hypr_binds(json: &str) -> Vec<HyprBind> {
-    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
-    };
-    items
-        .into_iter()
-        .filter_map(|v| {
-            let obj = v.as_object()?;
-            Some(HyprBind {
-                modmask: obj.get("modmask")?.as_u64()? as u32,
-                key: obj.get("key")?.as_str()?.to_string(),
-                dispatcher: obj.get("dispatcher").and_then(|d| d.as_str()).unwrap_or_default().to_string(),
-                arg: obj.get("arg").and_then(|a| a.as_str()).unwrap_or_default().to_string(),
-                description: obj.get("description").and_then(|d| d.as_str()).unwrap_or_default().to_string(),
-            })
-        })
-        .collect()
-}
-
-pub fn classify_hypr_key(existing_binds: &[HyprBind], modmask: u32, key: &str, description: &str) -> HyprKeyState {
-    let on_chord: Vec<&HyprBind> = existing_binds
-        .iter()
-        .filter(|b| b.modmask == modmask && b.key.eq_ignore_ascii_case(key))
-        .collect();
-    if on_chord.is_empty() {
-        return HyprKeyState::Free;
-    }
-    let ours = |b: &&HyprBind| {
-        b.description.ends_with(SHAREX_LITE_TAG)
-            && (b.description == description || b.dispatcher.contains("exec"))
-    };
-    if on_chord.iter().all(ours) {
-        HyprKeyState::LeftBehind
-    } else {
-        HyprKeyState::TakenByOther
-    }
-}
-
-pub fn conflict_owner(existing_binds: &[HyprBind], modmask: u32, key: &str) -> Option<String> {
-    existing_binds
-        .iter()
-        .find(|b| {
-            b.modmask == modmask
-                && b.key.eq_ignore_ascii_case(key)
-                && !b.description.ends_with(SHAREX_LITE_TAG)
-        })
-        .map(|b| {
-            let desc = b.description.trim();
-            if !desc.is_empty() {
-                desc.to_string()
-            } else {
-                format!("{} {}", b.dispatcher, b.arg).trim().to_string()
-            }
-        })
-        .filter(|s| !s.is_empty())
-}
-
-#[derive(Clone, Debug)]
-enum OwnedHyprBind {
-    Keyword { mods: String, key: String },
-    Lua { chord: String },
-}
-
-#[derive(Default)]
-struct HyprBindStore {
-    owned: Vec<OwnedHyprBind>,
-}
-
-static HYPR_STORE: Mutex<HyprBindStore> = Mutex::new(HyprBindStore { owned: Vec::new() });
-
-fn hypr_socket_path() -> Option<PathBuf> {
-    let sig = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
-    let runtime = std::env::var("XDG_RUNTIME_DIR").ok()?;
-    if sig.trim().is_empty() || runtime.trim().is_empty() {
-        return None;
-    }
-    let sock = PathBuf::from(runtime).join("hypr").join(sig).join(".socket.sock");
-    sock.exists().then_some(sock)
-}
-
-fn hypr_send(sock: &PathBuf, request: &str) -> Option<String> {
-    let mut stream = UnixStream::connect(sock).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-    stream.write_all(request.as_bytes()).ok()?;
-    let mut out = String::new();
-    stream.read_to_string(&mut out).ok()?;
-    Some(out)
-}
-
-pub fn is_hyprland_ipc_available() -> bool {
-    hypr_socket_path().is_some()
-}
-
-pub fn unbind_hyprland_owned() {
-    let owned = {
-        let mut store = HYPR_STORE.lock().unwrap();
-        std::mem::take(&mut store.owned)
-    };
-    if owned.is_empty() {
-        return;
-    }
-    let Some(sock) = hypr_socket_path() else {
-        return;
-    };
-    for bind in owned {
-        let req = match bind {
-            OwnedHyprBind::Keyword { mods, key } => format!("/keyword unbind {mods}, {key}"),
-            OwnedHyprBind::Lua { chord } => format!("/eval hl.unbind(\"{}\")", lua_escape(&chord)),
-        };
-        let _ = hypr_send(&sock, &req);
-    }
-}
-
-pub fn sync_hyprland_hotkeys(
-    hotkeys: &[(usize, HotkeySettings)],
-    disabled: bool,
-    launch: &LaunchOptions,
-) -> (HashMap<usize, HotkeyRegStatus>, HashMap<usize, String>) {
-    unbind_hyprland_owned();
-    let mut statuses = HashMap::new();
-    let mut reasons = HashMap::new();
-    if disabled {
-        for (idx, _) in hotkeys {
-            statuses.insert(*idx, HotkeyRegStatus::NotConfigured);
-        }
-        return (statuses, reasons);
-    }
-    let Some(sock) = hypr_socket_path() else {
-        for (idx, hk) in hotkeys {
-            let st = if hk.hotkey_info.is_valid() {
-                HotkeyRegStatus::WaylandManual
-            } else {
-                HotkeyRegStatus::NotConfigured
-            };
-            statuses.insert(*idx, st);
-        }
-        return (statuses, reasons);
-    };
-
-    let mut known_binds = hypr_send(&sock, "j/binds")
-        .map(|j| parse_hypr_binds(&j))
-        .unwrap_or_default();
-    let mut held: Vec<(u32, String)> = Vec::new();
-    let mut newly_owned = Vec::new();
-
-    for (idx, hk) in hotkeys {
-        if !hk.hotkey_info.is_valid() {
-            statuses.insert(*idx, HotkeyRegStatus::NotConfigured);
-            continue;
-        }
-        let Some(key) = xkb_keysym(hk.hotkey_info.hotkey.key_code()) else {
-            statuses.insert(*idx, HotkeyRegStatus::Failed);
-            reasons.insert(*idx, "Unsupported key for Hyprland IPC".to_string());
-            continue;
-        };
-        let modmask = hypr_modmask(&hk.hotkey_info);
-        if held.iter().any(|(m, k)| *m == modmask && k.eq_ignore_ascii_case(key)) {
-            statuses.insert(*idx, HotkeyRegStatus::Failed);
-            reasons.insert(*idx, "Duplicate shortcut in ShareX-Lite".to_string());
-            continue;
-        }
-        let desc = sanitize_hypr_description(&hk.task_settings.display_name());
-        let mods = hypr_mods_string(&hk.hotkey_info);
-        let chord = hypr_lua_chord(&hk.hotkey_info).unwrap_or_else(|| key.to_string());
-
-        let state = classify_hypr_key(&known_binds, modmask, key, &desc);
-        if state == HyprKeyState::LeftBehind {
-            let _ = hypr_send(&sock, &format!("/keyword unbind {mods}, {key}"));
-            let _ = hypr_send(&sock, &format!("/eval hl.unbind(\"{}\")", lua_escape(&chord)));
-            known_binds.retain(|b| !(b.modmask == modmask && b.key.eq_ignore_ascii_case(key)));
-        } else if state == HyprKeyState::TakenByOther {
-            let owner = conflict_owner(&known_binds, modmask, key);
-            log::warn!(
-                "hotkey {} not bound: chord already in use by Hyprland{}",
-                crate::hotkeys::format_hotkey(hk.hotkey_info),
-                owner.as_deref().map(|o| format!(" ({o})")).unwrap_or_default(),
-            );
-            statuses.insert(*idx, HotkeyRegStatus::Failed);
-            reasons.insert(
-                *idx,
-                owner
-                    .map(|o| format!("In use by: {o}"))
-                    .unwrap_or_else(|| "Already in use by Hyprland".to_string()),
-            );
-            continue;
-        }
-
-        let cmd = trigger_command_for_job(hk.task_settings.job, launch);
-        let kw_req = format!("/keyword bindd {mods}, {key}, {desc}, exec, {cmd}");
-        let lua_req = format!(
-            "/eval hl.bind(\"{}\", hl.dsp.exec_cmd(\"{}\"), {{ description = \"{}\" }})",
-            lua_escape(&chord),
-            lua_escape(&cmd),
-            lua_escape(&desc),
-        );
-
-        let bound_as = if hypr_send(&sock, &kw_req).is_some_and(|r| r.trim() == "ok") {
-            Some(OwnedHyprBind::Keyword { mods, key: key.to_string() })
-        } else if hypr_send(&sock, &lua_req).is_some_and(|r| r.trim() == "ok") {
-            Some(OwnedHyprBind::Lua { chord })
-        } else {
-            None
-        };
-
-        if let Some(owned) = bound_as {
-            log::info!(
-                "bound Hyprland hotkey {} -> {}",
-                crate::hotkeys::format_hotkey(hk.hotkey_info),
-                hk.task_settings.job.name()
-            );
-            newly_owned.push(owned);
-            held.push((modmask, key.to_string()));
-            known_binds.push(HyprBind {
-                modmask,
-                key: key.to_string(),
-                dispatcher: "exec".to_string(),
-                arg: cmd,
-                description: desc,
-            });
-            statuses.insert(*idx, HotkeyRegStatus::Registered);
-        } else {
-            statuses.insert(*idx, HotkeyRegStatus::Failed);
-            reasons.insert(*idx, "Hyprland rejected binding".to_string());
-        }
-    }
-
-    HYPR_STORE.lock().unwrap().owned.extend(newly_owned);
-    (statuses, reasons)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use sharex_core::input_key::InputKey;
 
     #[test]
-    fn snippet_and_collision_detection_work() {
+    fn snippets_name_the_trigger_for_each_compositor() {
         let hks = vec![
             HotkeySettings::new(
                 HotkeyType::RectangleRegion,
@@ -644,27 +313,5 @@ mod tests {
 
         let sway = build_wayland_snippet(&hks, &Compositor::Sway);
         assert!(sway.contains("bindsym Ctrl+Print exec sharex-trigger -RectangleRegion"));
-
-        let binds_json = r#"[
-            {"modmask": 1, "key": "Print", "dispatcher": "HL.Dispatcher(exec_cmd)", "arg": "1", "description": "Omarchy screenshot"},
-            {"modmask": 4, "key": "F9", "dispatcher": "exec", "arg": "sharex", "description": "Capture region (ShareX-Lite)"}
-        ]"#;
-        let binds = parse_hypr_binds(binds_json);
-        assert_eq!(
-            classify_hypr_key(&binds, HYPR_MOD_SHIFT, "Print", "Screen recording (ShareX-Lite)"),
-            HyprKeyState::TakenByOther
-        );
-        assert_eq!(
-            conflict_owner(&binds, HYPR_MOD_SHIFT, "Print").as_deref(),
-            Some("Omarchy screenshot")
-        );
-        assert_eq!(
-            classify_hypr_key(&binds, HYPR_MOD_CTRL, "F9", "Capture region (ShareX-Lite)"),
-            HyprKeyState::LeftBehind
-        );
-        assert_eq!(
-            classify_hypr_key(&binds, HYPR_MOD_CTRL, "Print", "Capture region (ShareX-Lite)"),
-            HyprKeyState::Free
-        );
     }
 }

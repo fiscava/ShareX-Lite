@@ -1,4 +1,7 @@
-//! Cross-platform region capture coordinator and non-Wayland NSH overlay fallback (Stage 3).
+//! Region capture coordinator and its overlay: one full-screen NSH window per monitor, frozen screen, drag to select.
+//!
+//! On Wayland the NSH fork puts a full-screen window at level `aboveDock` on the compositor's overlay layer (over panels
+//! and docks, exclusive keyboard); elsewhere it is an ordinary full-screen window on that monitor.
 
 use crate::editor;
 use crate::recording;
@@ -7,11 +10,11 @@ use crate::state::AppController;
 use crate::tasks;
 use image::RgbaImage;
 use nsh_core::{
-    desktop::{WindowAttributes, WindowFrameStyle, WindowKind, WindowLevel, WindowMode, WindowPosition},
+    desktop::{DisplayId, WindowAttributes, WindowFrameStyle, WindowKind, WindowLevel, WindowMode},
     element::{ImageSrc, desktop::{self, displays}},
     prelude::*,
 };
-use sharex_capture::{PixelRect, Screenshot};
+use sharex_capture::{PixelRect, Screenshot, WindowInfo};
 use sharex_core::enums::{AfterCaptureTasks, HotkeyType};
 use sharex_core::task_helpers::TaskMetadata;
 use std::sync::{Arc, Mutex};
@@ -33,23 +36,7 @@ pub enum RegionOutcome {
     Cancelled,
 }
 
-#[derive(Clone)]
-pub struct FallbackRegionState {
-    pub purpose: RegionPurpose,
-    pub screenshot: Arc<Screenshot>,
-    pub drag_start: Option<(f32, f32)>,
-    pub pointer_pt: (f32, f32),
-    pub disp_origin: (f32, f32),
-    pub disp_size: (f32, f32),
-    pub scale_x: f32,
-    pub scale_y: f32,
-    pub surface_src: Option<ImageSrc>,
-}
-
-static FALLBACK_SESSION: Mutex<Option<FallbackRegionState>> = Mutex::new(None);
-
-/// Captures the frozen virtual screen off the UI thread, then opens either the Linux Wayland
-/// `gtk4-layer-shell` multi-monitor overlay or the cross-platform NSH overlay window.
+/// Captures the frozen virtual screen off the UI thread, then opens the per-monitor overlay windows.
 pub fn start_region_capture(ctrl: &AppController, purpose: RegionPurpose) {
     let ctrl = ctrl.clone();
     let include_cursor = ctrl.core.lock().unwrap().config.default_task_settings.capture().show_cursor;
@@ -74,68 +61,153 @@ pub fn start_region_capture(ctrl: &AppController, purpose: RegionPurpose) {
         .ok();
 }
 
-fn present_overlay(ctrl: &AppController, purpose: RegionPurpose, screenshot: Arc<Screenshot>) {
-    #[cfg(all(target_os = "linux", has_gtk4_layer_shell))]
-    {
-        let ctrl_fb = ctrl.clone();
-        crate::region_layer::open_wayland_overlay(
-            screenshot,
-            ctrl.clone(),
-            move |c, outcome| finish_region_outcome(c, purpose, outcome),
-            move |c, ss| open_fallback_overlay(c, purpose, ss),
-        );
-        let _ = ctrl_fb;
+/// One monitor's part of the frozen screen and the NSH display it is shown on.
+#[derive(Clone)]
+struct Slice {
+    display: DisplayId,
+    /// The monitor in capture pixels (desktop coordinates).
+    bounds: PixelRect,
+    /// The monitor in window points: what its overlay window measures.
+    logical_w: f64,
+    logical_h: f64,
+    src: ImageSrc,
+}
+
+struct Session {
+    purpose: RegionPurpose,
+    screenshot: Arc<Screenshot>,
+    windows: Vec<WindowInfo>,
+    slices: Vec<Slice>,
+    /// Where the drag began and where the pointer is, in desktop pixels.
+    drag_start: Option<(f64, f64)>,
+    pointer: (f64, f64),
+    hovered: Option<(PixelRect, u64)>,
+}
+
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+
+/// The most overlay windows mounted at once (one per monitor).
+const MAX_MONITORS: usize = 8;
+
+impl Slice {
+    /// Desktop pixels of a point `(x, y)` of this monitor's overlay window.
+    fn to_desktop(&self, x: f32, y: f32) -> (f64, f64) {
+        let sx = self.bounds.width as f64 / self.logical_w;
+        let sy = self.bounds.height as f64 / self.logical_h;
+        (self.bounds.x as f64 + x as f64 * sx, self.bounds.y as f64 + y as f64 * sy)
     }
-    #[cfg(not(all(target_os = "linux", has_gtk4_layer_shell)))]
-    {
-        open_fallback_overlay(ctrl, purpose, screenshot);
+
+    /// A desktop-pixel rectangle in this window's points, if it touches the monitor.
+    fn to_local(&self, r: PixelRect) -> Option<(f32, f32, f32, f32)> {
+        let r = r.intersect(&self.bounds)?;
+        let sx = self.bounds.width as f64 / self.logical_w;
+        let sy = self.bounds.height as f64 / self.logical_h;
+        Some((
+            ((r.x - self.bounds.x) as f64 / sx) as f32,
+            ((r.y - self.bounds.y) as f64 / sy) as f32,
+            (r.width as f64 / sx) as f32,
+            (r.height as f64 / sy) as f32,
+        ))
     }
 }
 
-fn open_fallback_overlay(ctrl: &AppController, purpose: RegionPurpose, screenshot: Arc<Screenshot>) {
-    let list = displays();
-    let target_disp = list.iter().find(|d| d.primary).or_else(|| list.first()).cloned();
-    let (disp_x, disp_y, disp_w, disp_h) = target_disp
-        .map(|d| {
-            (
-                d.bounds.origin.x.0,
-                d.bounds.origin.y.0,
-                d.bounds.size.width.0.max(640.0),
-                d.bounds.size.height.0.max(480.0),
-            )
-        })
-        .unwrap_or_else(|| {
-            let b = screenshot.bounds();
-            (0.0, 0.0, b.width.max(640) as f32, b.height.max(480) as f32)
-        });
+fn rect_from_points(a: (f64, f64), b: (f64, f64)) -> Option<PixelRect> {
+    let left = a.0.min(b.0).round() as i32;
+    let top = a.1.min(b.1).round() as i32;
+    let w = (a.0.max(b.0).round() as i32 - left).max(0) as u32;
+    let h = (a.1.max(b.1).round() as i32 - top).max(0) as u32;
+    (w > 0 && h > 0).then_some(PixelRect { x: left, y: top, width: w, height: h })
+}
 
-    let crop_rect = screenshot
-        .monitors
+fn hovered_window(windows: &[WindowInfo], at: (f64, f64)) -> Option<(PixelRect, u64)> {
+    let (px, py) = (at.0.round() as i32, at.1.round() as i32);
+    windows
         .iter()
-        .find(|m| m.primary)
-        .or_else(|| screenshot.monitors.first())
-        .map(|m| m.bounds)
-        .unwrap_or_else(|| screenshot.bounds());
+        .find(|w| w.kind.is_window() && w.bounds.width > 12 && w.bounds.height > 12 && w.bounds.contains(px, py))
+        .map(|w| (w.bounds, w.handle))
+}
 
-    let crop = screenshot.crop(crop_rect).unwrap_or_else(|| screenshot.image.clone());
-    let scale_x = crop.width().max(1) as f32 / disp_w;
-    let scale_y = crop.height().max(1) as f32 / disp_h;
-    let src = ImageSrc::rgba(crop.width(), crop.height(), crop.into_raw());
+/// What a release or Enter would capture now: the drag, else the window under the pointer.
+fn current_target(st: &Session) -> Option<(PixelRect, Option<u64>)> {
+    st.drag_start
+        .and_then(|start| rect_from_points(start, st.pointer))
+        .filter(|r| r.width >= 6 && r.height >= 6)
+        .map(|r| (r, None))
+        .or_else(|| st.hovered.map(|(r, h)| (r, Some(h))))
+}
 
-    *FALLBACK_SESSION.lock().unwrap() = Some(FallbackRegionState {
-        purpose,
-        screenshot,
-        drag_start: None,
-        pointer_pt: (disp_w * 0.5, disp_h * 0.5),
-        disp_origin: (disp_x, disp_y),
-        disp_size: (disp_w, disp_h),
-        scale_x,
-        scale_y,
-        surface_src: Some(src),
+/// The slices of `screenshot`'s monitors on the NSH displays they are on, matched by their origin in points.
+fn slices_of(screenshot: &Screenshot) -> Vec<Slice> {
+    let list = displays();
+    let mut out = Vec::new();
+    for info in &screenshot.monitors {
+        let display = list
+            .iter()
+            .find(|d| {
+                (d.bounds.origin.x.0 - info.logical.0).abs() <= 2.0 && (d.bounds.origin.y.0 - info.logical.1).abs() <= 2.0
+            })
+            .or_else(|| (list.len() == 1 && screenshot.monitors.len() == 1).then(|| &list[0]));
+        let Some(display) = display else {
+            log::warn!("region overlay: no display for monitor {}", info.name);
+            continue;
+        };
+        let Some(crop) = screenshot.crop(info.bounds) else { continue };
+        out.push(Slice {
+            display: display.id,
+            bounds: info.bounds,
+            logical_w: (info.logical.2 as f64).max(1.0),
+            logical_h: (info.logical.3 as f64).max(1.0),
+            src: ImageSrc::rgba(crop.width(), crop.height(), crop.into_raw()),
+        });
+        if out.len() == MAX_MONITORS {
+            break;
+        }
+    }
+    out
+}
+
+fn present_overlay(ctrl: &AppController, purpose: RegionPurpose, screenshot: Arc<Screenshot>) {
+    let slices = slices_of(&screenshot);
+    if slices.is_empty() {
+        ctrl.set_status(Some("Region capture failed: no display to cover".into()));
+        return;
+    }
+    let pointer = screenshot.pointer().map(|(x, y)| (x as f64, y as f64)).unwrap_or_else(|| {
+        let b = slices[0].bounds;
+        ((b.x + b.width as i32 / 2) as f64, (b.y + b.height as i32 / 2) as f64)
     });
+    let windows = screenshot.windows.clone();
+    let hovered = hovered_window(&windows, pointer);
+    *SESSION.lock().unwrap() = Some(Session { purpose, screenshot, windows, slices, drag_start: None, pointer, hovered });
     if let Some(ui) = ctrl.try_ui() {
         ui.region_tick.update(|n| *n = n.wrapping_add(1));
         ui.region_open.set(true);
+    }
+}
+
+/// Closes the overlay without capturing.
+fn cancel(ctrl: &AppController) {
+    *SESSION.lock().unwrap() = None;
+    if let Some(ui) = ctrl.try_ui() {
+        ui.region_open.set(false);
+    }
+}
+
+/// Closes the overlay and captures `target`, if any.
+fn complete(ctrl: &AppController, target: Option<(PixelRect, Option<u64>)>) {
+    let session = SESSION.lock().unwrap().take();
+    if let Some(ui) = ctrl.try_ui() {
+        ui.region_open.set(false);
+    }
+    let (Some(st), Some((rect, window))) = (session, target) else { return };
+    if let Some(image) = st.screenshot.crop(rect) {
+        finish_region_outcome(ctrl, st.purpose, RegionOutcome::Selected { rect, image, window });
+    }
+}
+
+fn bump(ctrl: &AppController) {
+    if let Some(ui) = ctrl.try_ui() {
+        ui.region_tick.update(|n| *n = n.wrapping_add(1));
     }
 }
 
@@ -177,13 +249,26 @@ pub fn finish_region_outcome(ctrl: &AppController, purpose: RegionPurpose, outco
     }
 }
 
-/// Declarative cross-platform NSH fullscreen region overlay fallback (`Windows`, `macOS`, `X11`).
-pub fn region_fallback_window(ctrl: AppController) -> impl IntoElement {
+/// The overlay: one full-screen window per monitor of the frozen screen, open while a region capture is on.
+pub fn region_windows(ctrl: AppController) -> impl IntoElement {
     let ui_sig = ctrl.ui();
-    let is_open = move || ui_sig.region_open.get();
+    dynamic(move || {
+        if !ui_sig.region_open.get() {
+            return Vec::new();
+        }
+        let slices: Vec<Slice> = SESSION.lock().unwrap().as_ref().map(|s| s.slices.clone()).unwrap_or_default();
+        slices
+            .into_iter()
+            .enumerate()
+            .map(|(idx, slice)| overlay_window(ctrl.clone(), idx, slice))
+            .collect::<Vec<_>>()
+    })
+}
 
+fn overlay_window(ctrl: AppController, idx: usize, slice: Slice) -> AnyElement {
     let mut attrs = WindowAttributes::for_kind(WindowKind::Panel);
     attrs.frame = Some(WindowFrameStyle::None);
+    // Full screen at this level is a Wayland overlay-layer surface in the fork of NSH.
     attrs.level = Some(WindowLevel::AboveDock);
     attrs.resizable = Some(false);
     attrs.movable = Some(false);
@@ -192,179 +277,165 @@ pub fn region_fallback_window(ctrl: AppController) -> impl IntoElement {
 
     let ctrl_close = ctrl.clone();
     let ctrl_content = ctrl;
-
+    let display = slice.display;
     desktop::window()
-        .id("region-overlay")
+        .id(format!("region-overlay-{idx}"))
         .title("Region Capture")
         .kind(WindowKind::Panel)
+        .display(display)
         .default_mode(WindowMode::FullScreen)
-        .default_position(WindowPosition::At(point(px(0.0), px(0.0))))
         .attributes(attrs)
-        .open(is_open)
-        .on_open_change(move |ev| {
-            if !ev.open {
-                ui_sig.region_open.set(false);
-                *FALLBACK_SESSION.lock().unwrap() = None;
-            }
-        })
-        .on_close_press(move |_| {
-            ui_sig.region_open.set(false);
-            *FALLBACK_SESSION.lock().unwrap() = None;
-        })
-        .content(move || render_fallback_content(ctrl_content.clone(), ctrl_close.clone()))
+        .on_close_press(move |_| cancel(&ctrl_close))
+        .content(move || overlay_content(ctrl_content.clone(), slice.clone()))
+        .into_element()
 }
 
-fn render_fallback_content(ctrl: AppController, _ctrl_close: AppController) -> impl IntoElement {
-    let ui_sig = ctrl.ui();
-    let surface_src = FALLBACK_SESSION
-        .lock()
-        .unwrap()
-        .as_ref()
-        .and_then(|s| s.surface_src.clone());
-
-    let ctrl_down = ctrl.clone();
-    let ctrl_move = ctrl.clone();
-    let ctrl_up = ctrl.clone();
-    let ctrl_key = ctrl;
-
-    let sel_box = move || -> Option<(f32, f32, f32, f32)> {
-        let _ = ui_sig.region_tick.get();
-        let guard = FALLBACK_SESSION.lock().unwrap();
-        let st = guard.as_ref()?;
-        let a = st.drag_start?;
-        let b = st.pointer_pt;
-        let x = a.0.min(b.0);
-        let y = a.1.min(b.1);
-        let w = (a.0 - b.0).abs();
-        let h = (a.1 - b.1).abs();
-        (w > 2.0 && h > 2.0).then_some((x, y, w, h))
-    };
+fn overlay_content(ctrl: AppController, slice: Slice) -> impl IntoElement {
+    let tick = ctrl.ui().region_tick;
+    let (c_key, c_down, c_move, c_up, c_menu) = (ctrl.clone(), ctrl.clone(), ctrl.clone(), ctrl.clone(), ctrl.clone());
+    let (s_down, s_move, s_up) = (slice.clone(), slice.clone(), slice.clone());
+    let src = slice.src.clone();
+    let focus = element_ref();
+    let focus_later = focus.clone();
+    set_timeout(std::time::Duration::from_millis(30), move || focus_later.focus());
 
     view()
         .w_full()
         .h_full()
         .relative()
         .focusable(true)
-        .on_key_down(move |ev: &KeyEvent| {
-            if ev.key == "Escape" {
-                ui_sig.region_open.set(false);
-                *FALLBACK_SESSION.lock().unwrap() = None;
+        .element_ref(&focus)
+        .on_key_down(move |ev: &KeyEvent| match ev.key.as_str() {
+            "Escape" => cancel(&c_key),
+            "Enter" => {
+                let target = SESSION.lock().unwrap().as_ref().and_then(current_target);
+                if target.is_some() {
+                    complete(&c_key, target);
+                }
             }
+            _ => {}
         })
         .on_press_down(move |ev: &PressEvent| {
-            {
-                let mut guard = FALLBACK_SESSION.lock().unwrap();
-                if let Some(st) = guard.as_mut() {
-                    let p = (ev.position.x.0, ev.position.y.0);
-                    st.drag_start = Some(p);
-                    st.pointer_pt = p;
-                }
+            let p = s_down.to_desktop(ev.position.x.0, ev.position.y.0);
+            if let Some(st) = SESSION.lock().unwrap().as_mut() {
+                st.drag_start = Some(p);
+                st.pointer = p;
             }
-            if let Some(ui) = ctrl_down.try_ui() {
-                ui.region_tick.update(|n| *n = n.wrapping_add(1));
-            }
+            bump(&c_down);
         })
         .on_mouse_move(move |ev: &MouseEvent| {
-            let changed = {
-                let mut guard = FALLBACK_SESSION.lock().unwrap();
-                if let Some(st) = guard.as_mut() {
-                    st.pointer_pt = (ev.position.x.0, ev.position.y.0);
-                    st.drag_start.is_some()
-                } else {
-                    false
-                }
-            };
-            if changed {
-                if let Some(ui) = ctrl_move.try_ui() {
-                    ui.region_tick.update(|n| *n = n.wrapping_add(1));
+            let p = s_move.to_desktop(ev.position.x.0, ev.position.y.0);
+            if let Some(st) = SESSION.lock().unwrap().as_mut() {
+                st.pointer = p;
+                if st.drag_start.is_none() {
+                    st.hovered = hovered_window(&st.windows, p);
                 }
             }
+            bump(&c_move);
         })
         .on_mouse_up(move |ev: &MouseEvent| {
-            let end = (ev.position.x.0, ev.position.y.0);
-            let taken = {
-                let mut guard = FALLBACK_SESSION.lock().unwrap();
-                let outcome = guard.as_mut().and_then(|st| {
-                    let start = st.drag_start.take()?;
-                    let lx = start.0.min(end.0);
-                    let ly = start.1.min(end.1);
-                    let lw = (start.0 - end.0).abs();
-                    let lh = (start.1 - end.1).abs();
-                    if lw < 6.0 || lh < 6.0 {
-                        return None;
-                    }
-                    let origin = st.screenshot.origin;
-                    let rect = PixelRect {
-                        x: origin.0 + (lx * st.scale_x).round() as i32,
-                        y: origin.1 + (ly * st.scale_y).round() as i32,
-                        width: (lw * st.scale_x).round().max(1.0) as u32,
-                        height: (lh * st.scale_y).round().max(1.0) as u32,
-                    };
-                    let image = st.screenshot.crop(rect)?;
-                    Some((st.purpose, RegionOutcome::Selected { rect, image, window: None }))
-                });
-                if outcome.is_some() {
-                    *guard = None;
-                }
-                outcome
+            let p = s_up.to_desktop(ev.position.x.0, ev.position.y.0);
+            let target = {
+                let mut guard = SESSION.lock().unwrap();
+                let Some(st) = guard.as_mut() else { return };
+                st.pointer = p;
+                let target = current_target(st);
+                st.drag_start = None;
+                target
             };
-            if let Some((purpose, outcome)) = taken {
-                if let Some(ui) = ctrl_up.try_ui() {
-                    ui.region_open.set(false);
-                }
-                finish_region_outcome(&ctrl_up, purpose, outcome);
+            if target.is_some() {
+                complete(&c_up, target);
+            } else {
+                bump(&c_up);
             }
         })
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
-            if let Some(ui) = ctrl_key.try_ui() {
-                ui.region_open.set(false);
+            let dragging = SESSION.lock().unwrap().as_mut().is_some_and(|st| st.drag_start.take().is_some());
+            if dragging {
+                bump(&c_menu);
+            } else {
+                cancel(&c_menu);
             }
-            *FALLBACK_SESSION.lock().unwrap() = None;
         })
-        .when_some(surface_src, |el, src| {
-            el.child(image(src).w_full().h_full().object_fit(ResizeMode::Contain))
-        })
-        .child(
-            view()
-                .absolute()
-                .inset_0()
-                .bg(rgba(0x00000059)),
-        )
-        .child(when(
-            move || sel_box().is_some(),
-            move || {
-                let (x, y, w, h) = sel_box().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        .child(image(src).w_full().h_full().object_fit(ResizeMode::Stretch))
+        .child(dynamic(move || {
+            let _ = tick.get();
+            let guard = SESSION.lock().unwrap();
+            guard.as_ref().map(|st| overlay_layer(st, &slice))
+        }))
+}
+
+const DIM: u32 = 0x0000_0069;
+const ACCENT: u32 = 0x22d3ee;
+
+/// Dimming, the selection or hovered window cut out of it, the crosshair and the badges, over the frozen screen.
+fn overlay_layer(st: &Session, slice: &Slice) -> AnyElement {
+    let (w, h) = (slice.logical_w as f32, slice.logical_h as f32);
+    let active = st
+        .drag_start
+        .and_then(|a| rect_from_points(a, st.pointer))
+        .or_else(|| st.hovered.map(|(r, _)| r))
+        .and_then(|r| slice.to_local(r).map(|l| (l, r)));
+    let dim = |x: f32, y: f32, rw: f32, rh: f32| {
+        view().absolute().left(px(x)).top(px(y)).w(px(rw.max(0.0))).h(px(rh.max(0.0))).bg(rgba(DIM))
+    };
+
+    let mut layer = view().absolute().inset_0();
+    layer = match active {
+        Some(((x, y, rw, rh), r)) => layer
+            .child(dim(0.0, 0.0, w, y))
+            .child(dim(0.0, y + rh, w, h - (y + rh)))
+            .child(dim(0.0, y, x, rh))
+            .child(dim(x + rw, y, w - (x + rw), rh))
+            .child(
                 view()
                     .absolute()
                     .left(px(x))
                     .top(px(y))
-                    .w(px(w))
-                    .h(px(h))
+                    .w(px(rw))
+                    .h(px(rh))
                     .border_2()
-                    .border_color(rgb(0x22d3ee))
-                    .bg(rgba(0x22d3ee14))
+                    .border_color(rgb(ACCENT))
                     .child(
                         view()
+                            .absolute()
+                            .left(px(0.0))
+                            .top(px(if y > 28.0 { -26.0 } else { 4.0 }))
                             .px_2()
                             .py_0p5()
                             .bg(rgba(0x0f172ad9))
-                            .child(
-                                text(format!("{} x {}", w.round() as i32, h.round() as i32))
-                                    .text_xs()
-                                    .text_color(white()),
-                            ),
-                    )
-            },
-        ))
-        .child(
-            view()
-                .absolute()
-                .left(px(16.0))
-                .bottom(px(16.0))
-                .px_3()
-                .py_1()
-                .rounded(px(6.0))
-                .bg(rgba(0x0f172ad9))
-                .child(text("Drag to select region • Right-click or Esc to cancel").text_xs().text_color(white())),
-        )
+                            .child(text(format!("{} x {}", r.width, r.height)).text_xs().text_color(white())),
+                    ),
+            ),
+        None => layer.child(dim(0.0, 0.0, w, h)),
+    };
+
+    // The crosshair and the help badge on the monitor the pointer is on.
+    let b = slice.bounds;
+    let (ptx, pty) = st.pointer;
+    let here = ptx >= b.x as f64 && ptx < b.right() as f64 && pty >= b.y as f64 && pty < b.bottom() as f64;
+    if here {
+        let lx = ((ptx - b.x as f64) * slice.logical_w / b.width as f64) as f32;
+        let ly = ((pty - b.y as f64) * slice.logical_h / b.height as f64) as f32;
+        let line = rgba(0xffffff73);
+        layer = layer
+            .child(view().absolute().left(px(lx)).top(px(0.0)).w(px(1.0)).h(px(h)).bg(line))
+            .child(view().absolute().left(px(0.0)).top(px(ly)).w(px(w)).h(px(1.0)).bg(line))
+            .child(
+                view()
+                    .absolute()
+                    .left(px(16.0))
+                    .bottom(px(16.0))
+                    .px_3()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .bg(rgba(0x0f172ad9))
+                    .child(
+                        text(format!("({}, {})  Drag a region or click a window • Right-click or Esc to cancel", ptx as i32, pty as i32))
+                            .text_xs()
+                            .text_color(white()),
+                    ),
+            );
+    }
+    layer.into_element()
 }

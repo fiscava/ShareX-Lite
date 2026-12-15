@@ -565,6 +565,7 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
     let e_annotate = entry.clone();
     let e_url = entry.clone();
     let e_copy_img = entry.clone();
+    let e_copy_path = entry.file_path.clone();
     let e_fav = entry.clone();
     let e_up = entry.clone();
     let e_rm = entry.clone();
@@ -572,6 +573,7 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
 
     let c_annotate = ctrl.clone();
     let c_copy_img = ctrl.clone();
+    let c_copy_path = ctrl.clone();
     let c_copy_url = ctrl.clone();
     let c_fav = ctrl.clone();
     let c_up = ctrl.clone();
@@ -650,6 +652,9 @@ fn preview_pane(entry: Option<TimelineEntry>, ctrl: AppController) -> impl IntoE
                             v.child(ui::secondary_btn("Open File", move || tasks::open_entry_file(&e_open)))
                                 .child(ui::secondary_btn("Open Folder", move || tasks::reveal_entry_folder(&e_reveal)))
                                 .child(ui::secondary_btn("Copy Image", move || tasks::copy_entry_image(&e_copy_img, &c_copy_img)))
+                        })
+                        .when(!entry.file_path.is_empty(), |v| {
+                            v.child(ui::secondary_btn("Copy File Path", move || tasks::copy_text_value(&e_copy_path, &c_copy_path)))
                         })
                         .when(has_local && is_image, |v| {
                             v.child(ui::secondary_btn("Annotate", move || {
@@ -753,6 +758,7 @@ fn open_entry_context_menu(entry: TimelineEntry, at: Point<Points>, ctrl: &AppCo
     let has_image = has_local || ctrl.thumbs.session_image(entry.id).is_some();
     let is_persisted = entry.is_persisted();
     let is_fav = entry.favorite();
+    let path_str = entry.file_path.clone();
     let url_str = if !entry.shortened_url.is_empty() {
         entry.shortened_url.clone()
     } else {
@@ -778,6 +784,7 @@ fn open_entry_context_menu(entry: TimelineEntry, at: Point<Points>, ctrl: &AppCo
     let c6 = ctrl.clone();
     let c7 = ctrl.clone();
     let c8 = ctrl.clone();
+    let c9 = ctrl.clone();
 
     let items = vec![
         MenuItem::new("Open file")
@@ -796,6 +803,9 @@ fn open_entry_context_menu(entry: TimelineEntry, at: Point<Points>, ctrl: &AppCo
         MenuItem::new("Copy file")
             .disabled(!has_local)
             .on_select(move || tasks::copy_entry_file(&e5, &c2)),
+        MenuItem::new("Copy file path")
+            .disabled(!has_path)
+            .on_select(move || tasks::copy_text_value(&path_str, &c9)),
         MenuItem::new("Copy URL")
             .disabled(!has_url)
             .on_select(move || tasks::copy_text_value(&url_str, &c3)),

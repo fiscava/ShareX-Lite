@@ -39,4 +39,4 @@ Everything not needed for the above, including uploaders other than S3 and img.f
 
 ## Hotkeys
 
-Start with the bare minimum hotkey configuration: region capture and scrolling capture only. No other default hotkeys.
+Start with the bare minimum hotkey configuration: region capture, scrolling capture and screen recording only. No other default hotkeys.

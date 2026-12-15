@@ -6,15 +6,25 @@ use sharex_annotate::EditorTool;
 use sharex_capture::PixelRect;
 use sharex_core::AppPaths;
 use sharex_core::enums::HotkeyType;
+use sharex_core::input_key::HotkeyInfo;
 use sharex_core::settings::{
     self, ApplicationConfig, HotkeysConfig, TaskSettings,
 };
 use sharex_history::{History, HistoryQuery, MediaFilter, TimelineEntry, TimelineId, UnifiedTimeline};
 use sharex_uploaders::{RouteStore, UploadersConfig, secrets::PlatformSecretStore};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Poll, Waker};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HotkeyRegStatus {
+    #[default]
+    NotConfigured,
+    Registered,
+    Failed,
+    WaylandManual,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewMode {
@@ -161,8 +171,12 @@ impl CoreState {
         settings::compat::application_config(&mut config, upload_disabled);
 
         let hotkeys_path = paths.hotkeys_config_file(config.custom_hotkeys_config_path.as_deref().unwrap_or(""));
+        let hotkeys_existed = hotkeys_path.exists();
         let mut hotkeys: HotkeysConfig = settings::load(&hotkeys_path, Some(&backup));
         settings::compat::hotkeys_config(&mut hotkeys, &config.application_version, upload_disabled);
+        if !hotkeys_existed || !hotkeys.hotkeys.iter().any(|h| crate::hotkeys::is_lite_hotkey_job(h.task_settings.job)) {
+            crate::hotkeys::ensure_lite_hotkey_slots(&mut hotkeys.hotkeys);
+        }
 
         let uploaders_path = paths.uploaders_config_file_for(&config);
         let mut uploaders = UploadersConfig::load(&uploaders_path, Some(&backup));
@@ -259,6 +273,12 @@ pub struct UiSignals {
     pub toast: Signal<Option<ToastItem>>,
     pub settings_tab: Signal<usize>,
     pub config_rev: Signal<u64>,
+    // Hotkey capture & status signals
+    pub hotkey_capture_idx: Signal<Option<usize>>,
+    pub hotkey_capture_preview: Signal<Option<HotkeyInfo>>,
+    pub hotkey_statuses: Signal<HashMap<usize, HotkeyRegStatus>>,
+    pub hotkey_snippet_open: Signal<bool>,
+    pub hotkey_snippet_copied: Signal<bool>,
     // Stage 3 UI signals
     pub region_open: Signal<bool>,
     pub region_tick: Signal<u64>,
@@ -302,6 +322,11 @@ impl UiSignals {
             toast: signal(None),
             settings_tab: signal(0),
             config_rev: signal(0),
+            hotkey_capture_idx: signal(None),
+            hotkey_capture_preview: signal(None),
+            hotkey_statuses: signal(HashMap::new()),
+            hotkey_snippet_open: signal(false),
+            hotkey_snippet_copied: signal(false),
             region_open: signal(false),
             region_tick: signal(0),
             scroll_open: signal(false),

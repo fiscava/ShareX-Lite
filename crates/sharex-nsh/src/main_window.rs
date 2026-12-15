@@ -49,6 +49,11 @@ fn main_content(ctrl: AppController) -> impl IntoElement {
     view()
         .flex_1()
         .bg(move || theme().background)
+        .on_key_down(move |ev: &KeyEvent| {
+            if ev.modifiers.ctrl && ev.key == "," {
+                ui_sig.settings_open.set(true);
+            }
+        })
         .child(header_toolbar(ctrl.clone()))
         .child(filter_toolbar(ctrl.clone()))
         .child(when(move || ui_sig.status_banner.get().is_some(), move || {
@@ -110,49 +115,83 @@ fn header_toolbar(ctrl: AppController) -> impl IntoElement {
                 .items_center()
                 .gap_2()
                 .child(
-                    text("ShareX-Lite")
-                        .text_base()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(move || theme().foreground),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(7.0))
+                        .pr_2()
+                        .child(ui::icon_svg_colored(
+                            sharex_icons::app::CAMERA,
+                            18.0,
+                            move || theme().primary,
+                        ))
+                        .child(
+                            text("ShareX-Lite")
+                                .text_sm()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(move || theme().foreground),
+                        ),
                 )
-                .child(ui::primary_btn("Region", move || {
+                .child(ui::toolbar_divider())
+                .child(ui::primary_icon_btn(sharex_icons::app::REGION, "Region", move || {
                     tasks::run_job(HotkeyType::RectangleRegion, &c_cap);
                 }))
-                .child(ui::secondary_btn("Scrolling", move || {
-                    tasks::run_job(HotkeyType::ScrollingCapture, &c_scroll);
-                }))
-                .child(ui::secondary_btn("Record", move || {
-                    tasks::run_job(HotkeyType::ScreenRecorder, &c_rec);
-                }))
-                .child(ui::secondary_btn("Upload File", move || {
-                    tasks::upload_file_picker(&c_up);
-                })),
+                .child(ui::secondary_icon_btn(
+                    sharex_icons::app::SCROLLING_CAPTURE,
+                    "Scrolling",
+                    move || {
+                        tasks::run_job(HotkeyType::ScrollingCapture, &c_scroll);
+                    },
+                ))
+                .child(ui::secondary_icon_btn(
+                    sharex_icons::app::SCREEN_RECORDING,
+                    "Record",
+                    move || {
+                        tasks::run_job(HotkeyType::ScreenRecorder, &c_rec);
+                    },
+                ))
+                .child(ui::secondary_icon_btn(
+                    sharex_icons::app::UPLOAD,
+                    "Upload",
+                    move || {
+                        tasks::upload_file_picker(&c_up);
+                    },
+                )),
         )
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_1()
-                .child(ui::pill_btn(
-                    "Grid",
-                    move || ui_sig.view_mode.get() == ViewMode::ThumbnailGrid,
-                    move || ui_sig.view_mode.set(ViewMode::ThumbnailGrid),
+                .child(
+                    ui::segmented_group()
+                        .child(ui::segment_btn(
+                            "Grid",
+                            move || ui_sig.view_mode.get() == ViewMode::ThumbnailGrid,
+                            move || ui_sig.view_mode.set(ViewMode::ThumbnailGrid),
+                        ))
+                        .child(ui::segment_btn(
+                            "List + Preview",
+                            move || ui_sig.view_mode.get() == ViewMode::ListPreview,
+                            move || ui_sig.view_mode.set(ViewMode::ListPreview),
+                        )),
+                )
+                .child(ui::toolbar_divider())
+                .child(ui::ghost_icon_btn(
+                    sharex_icons::app::KEYBOARD,
+                    "Hotkeys",
+                    move || ui_sig.hotkeys_open.set(true),
                 ))
-                .child(ui::pill_btn(
-                    "List + Preview",
-                    move || ui_sig.view_mode.get() == ViewMode::ListPreview,
-                    move || ui_sig.view_mode.set(ViewMode::ListPreview),
+                .child(ui::ghost_icon_btn(
+                    sharex_icons::app::SETTINGS,
+                    "Settings",
+                    move || ui_sig.settings_open.set(true),
                 ))
-                .child(view().w(px(6.0)))
-                .child(ui::secondary_btn("Hotkeys", move || {
-                    ui_sig.hotkeys_open.set(true);
-                }))
-                .child(ui::secondary_btn("Settings", move || {
-                    ui_sig.settings_open.set(true);
-                }))
-                .child(ui::secondary_btn("About", move || {
-                    ui_sig.about_open.set(true);
-                })),
+                .child(ui::ghost_icon_btn(
+                    sharex_icons::app::INFO,
+                    "About",
+                    move || ui_sig.about_open.set(true),
+                )),
         )
 }
 
@@ -174,6 +213,7 @@ fn filter_toolbar(ctrl: AppController) -> impl IntoElement {
         .justify_between()
         .border_b_1()
         .border_color(move || theme().border)
+        .bg(move || theme().background)
         .child(
             view()
                 .flex_row()
@@ -183,38 +223,41 @@ fn filter_toolbar(ctrl: AppController) -> impl IntoElement {
                 .child(
                     ui::styled_input(
                         move || ui_sig.search_query.get(),
-                        "Search captures, URLs, hosts, windows, tags...",
+                        "Search captures, URLs, hosts, tags...",
                         move |val| {
                             ui_sig.search_query.set(val.to_owned());
                             c_search.apply_filters();
                         },
                     )
-                    .w(px(290.0)),
+                    .w(px(270.0)),
                 )
-                .child(ui::pill_btn(
-                    "All",
-                    move || ui_sig.media_filter.get() == MediaFilter::All,
-                    move || {
-                        ui_sig.media_filter.set(MediaFilter::All);
-                        c_all.apply_filters();
-                    },
-                ))
-                .child(ui::pill_btn(
-                    "Images",
-                    move || ui_sig.media_filter.get() == MediaFilter::Images,
-                    move || {
-                        ui_sig.media_filter.set(MediaFilter::Images);
-                        c_img.apply_filters();
-                    },
-                ))
-                .child(ui::pill_btn(
-                    "Videos & GIFs",
-                    move || ui_sig.media_filter.get() == MediaFilter::VideosAndGifs,
-                    move || {
-                        ui_sig.media_filter.set(MediaFilter::VideosAndGifs);
-                        c_vid.apply_filters();
-                    },
-                ))
+                .child(
+                    ui::segmented_group()
+                        .child(ui::segment_btn(
+                            "All",
+                            move || ui_sig.media_filter.get() == MediaFilter::All,
+                            move || {
+                                ui_sig.media_filter.set(MediaFilter::All);
+                                c_all.apply_filters();
+                            },
+                        ))
+                        .child(ui::segment_btn(
+                            "Images",
+                            move || ui_sig.media_filter.get() == MediaFilter::Images,
+                            move || {
+                                ui_sig.media_filter.set(MediaFilter::Images);
+                                c_img.apply_filters();
+                            },
+                        ))
+                        .child(ui::segment_btn(
+                            "Videos & GIFs",
+                            move || ui_sig.media_filter.get() == MediaFilter::VideosAndGifs,
+                            move || {
+                                ui_sig.media_filter.set(MediaFilter::VideosAndGifs);
+                                c_vid.apply_filters();
+                            },
+                        )),
+                )
                 .child(ui::pill_btn(
                     "Favorites",
                     move || ui_sig.favorites_only.get(),
@@ -244,15 +287,18 @@ fn filter_toolbar(ctrl: AppController) -> impl IntoElement {
                     .text_xs()
                     .text_color(move || theme().muted_foreground),
                 )
-                .child(ui::pill_btn("Refresh", || false, move || {
-                    c_refresh.apply_filters();
-                })),
+                .child(ui::secondary_icon_btn(
+                    sharex_icons::app::REFRESH,
+                    "Refresh",
+                    move || c_refresh.apply_filters(),
+                )),
         )
 }
 
 fn thumbnail_grid_view(ctrl: AppController, cols: Signal<u32>) -> impl IntoElement {
     let ui_sig = ctrl.ui();
     let ctrl_more = ctrl.clone();
+    let ctrl_empty = ctrl.clone();
 
     list(
         move || ui_sig.entries.with(|e| e.len()),
@@ -270,7 +316,7 @@ fn thumbnail_grid_view(ctrl: AppController, cols: Signal<u32>) -> impl IntoEleme
     .on_load_more(move |_: &()| {
         ctrl_more.load_next_page_async();
     })
-    .empty(empty_history_state())
+    .empty(empty_history_state(ctrl_empty))
     .flex_1()
 }
 
@@ -384,6 +430,8 @@ fn list_preview_view(ctrl: AppController) -> impl IntoElement {
     let ctrl_row = ctrl.clone();
     let ctrl_preview = ctrl.clone();
 
+    let ctrl_empty = ctrl.clone();
+
     view()
         .flex_1()
         .flex_row()
@@ -405,7 +453,7 @@ fn list_preview_view(ctrl: AppController) -> impl IntoElement {
                     .on_load_more(move |_: &()| {
                         ctrl_more.load_next_page_async();
                     })
-                    .empty(empty_history_state())
+                    .empty(empty_history_state(ctrl_empty))
                     .flex_1(),
                 ),
         )
@@ -780,13 +828,29 @@ fn open_entry_context_menu(entry: TimelineEntry, at: Point<Points>, ctrl: &AppCo
     });
 }
 
-fn empty_history_state() -> impl IntoElement {
+fn empty_history_state(ctrl: AppController) -> impl IntoElement {
     view()
         .flex_1()
         .p_6()
         .items_center()
         .justify_center()
-        .gap_2()
+        .gap_3()
+        .child(
+            view()
+                .w(px(48.0))
+                .h(px(48.0))
+                .rounded(px(12.0))
+                .border_1()
+                .border_color(move || theme().border)
+                .bg(move || theme().card)
+                .items_center()
+                .justify_center()
+                .child(ui::icon_svg_colored(
+                    sharex_icons::app::CAMERA,
+                    24.0,
+                    move || theme().primary,
+                )),
+        )
         .child(
             text("No captures yet")
                 .text_base()
@@ -794,10 +858,15 @@ fn empty_history_state() -> impl IntoElement {
                 .text_color(move || theme().foreground),
         )
         .child(
-            text("Use Region, Scrolling, Record, or Upload File above. Captures saved to disk or uploaded persist in History.db.")
+            text("Use Region, Scrolling, Record, or Upload above. Captures saved to disk or uploaded persist in History.db.")
                 .text_xs()
                 .text_color(move || theme().muted_foreground),
         )
+        .child(ui::primary_icon_btn(
+            sharex_icons::app::REGION,
+            "Capture Region",
+            move || tasks::run_job(HotkeyType::RectangleRegion, &ctrl),
+        ))
 }
 
 fn display_title(entry: &TimelineEntry) -> String {

@@ -1,31 +1,117 @@
-//! Shared NSH UI helpers for ShareX-Lite (buttons, switches, inputs, SVG icons, cards).
+//! Shared NSH theme tokens and desktop-native UI helpers for ShareX-Lite.
 
 use nsh_base::{button, input, theme};
 use nsh_core::{
-    element::{ImageSrc, Input},
+    element::{AdaptiveColor, ImageSrc, Input, Tokens},
     prelude::*,
 };
 
+/// ShareX-Lite design tokens: balanced slate-charcoal dark surface (avoiding stark `#0a0a0a` black),
+/// crisp daylight light surface, and ShareX signature sky-blue (`#09AAFF` / `#0086CE`) accent.
+const SHAREX_THEME_JSON: &str = r##"{
+  "cssVars": {
+    "theme": {
+      "radius": "0.5rem"
+    },
+    "light": {
+      "background": "#F3F5F8",
+      "foreground": "#1A1D24",
+      "card": "#FFFFFF",
+      "card-foreground": "#1A1D24",
+      "popover": "#FFFFFF",
+      "popover-foreground": "#1A1D24",
+      "primary": "#0086CE",
+      "primary-foreground": "#FFFFFF",
+      "secondary": "#E9EDF3",
+      "secondary-foreground": "#1F242D",
+      "muted": "#EAEEF4",
+      "muted-foreground": "#5C6473",
+      "accent": "#E1F2FC",
+      "accent-foreground": "#0B4D73",
+      "destructive": "#DC2626",
+      "border": "#D8DEE8",
+      "input": "#CFD6E2",
+      "ring": "#0086CE"
+    },
+    "dark": {
+      "background": "#1E2127",
+      "foreground": "#ECEFF4",
+      "card": "#272B33",
+      "card-foreground": "#ECEFF4",
+      "popover": "#2E333D",
+      "popover-foreground": "#ECEFF4",
+      "primary": "#09AAFF",
+      "primary-foreground": "#FFFFFF",
+      "secondary": "#323742",
+      "secondary-foreground": "#E5E9F0",
+      "muted": "#242830",
+      "muted-foreground": "#9AA3B2",
+      "accent": "#2C3B4B",
+      "accent-foreground": "#E8F5FE",
+      "destructive": "#E05252",
+      "border": "#383D49",
+      "input": "#414755",
+      "ring": "#09AAFF"
+    }
+  }
+}"##;
+
+/// Builds the ShareX-Lite NSH token table (`nsh-base` defaults merged with `SHAREX_THEME_JSON`).
+pub fn sharex_tokens() -> Tokens {
+    nsh_base::tokens_of(Some(SHAREX_THEME_JSON)).unwrap_or_default()
+}
+
+fn adaptive_to_hex(color: AdaptiveColor) -> String {
+    let hsla = if dark() { color.dark } else { color.light };
+    hsla.to_hex()
+}
+
 /// Resolves a ShareX SVG icon key as an `ImageSrc` for the current theme brightness.
 pub fn icon_src(key: &str) -> ImageSrc {
+    let hex = if dark() { "#ECEFF4" } else { "#1A1D24" };
+    icon_src_hex(key, hex)
+}
+
+/// Resolves a ShareX SVG icon key with `currentColor` replaced by `hex` (`#RRGGBB`).
+pub fn icon_src_hex(key: &str, hex: &str) -> ImageSrc {
     let dark_bg = dark();
     let pack = sharex_icons::IconPack::Modern;
     let bytes = sharex_icons::svg_source(key, pack, dark_bg).unwrap_or(b"");
-    let markup = std::str::from_utf8(bytes).unwrap_or("");
-    ImageSrc::svg_markup(markup)
+    let raw = std::str::from_utf8(bytes).unwrap_or("");
+    if raw.contains("currentColor") {
+        let tinted = raw.replace("currentColor", hex);
+        ImageSrc::svg_markup(&tinted)
+    } else {
+        ImageSrc::svg_markup(raw)
+    }
 }
 
-/// Renders a ShareX SVG icon tinted with `currentColor` / theme foreground.
-pub fn icon_svg(key: &str, size_px: f32) -> impl IntoElement {
-    svg(icon_src(key)).w(px(size_px)).h(px(size_px))
+/// Renders a ShareX SVG icon tinted with the theme foreground color.
+pub fn icon_svg(key: impl Into<SharedString>, size_px: f32) -> impl IntoElement {
+    icon_svg_colored(key, size_px, move || theme().foreground)
 }
 
-/// Standard secondary button.
+/// Renders a ShareX SVG icon reactively tinted by `color_fn`.
+pub fn icon_svg_colored(
+    key: impl Into<SharedString>,
+    size_px: f32,
+    color_fn: impl Fn() -> AdaptiveColor + 'static,
+) -> impl IntoElement {
+    let key: SharedString = key.into();
+    svg(move || {
+        let hex = adaptive_to_hex(color_fn());
+        icon_src_hex(&key, &hex)
+    })
+    .w(px(size_px))
+    .h(px(size_px))
+}
+
+/// Standard secondary desktop button (28px height).
 pub fn secondary_btn(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
         .on_press(on_press)
-        .px_3()
-        .py_1()
+        .h(px(28.0))
+        .px(px(10.0))
         .rounded(px(6.0))
         .border_1()
         .border_color(move || theme().border)
@@ -33,29 +119,120 @@ pub fn secondary_btn(label: impl Into<SharedString>, on_press: impl Fn() + 'stat
         .hover(|s| s.opacity(0.9))
         .active(|s| s.opacity(0.75))
         .disabled_style(|s| s.opacity(0.45))
+        .flex_row()
+        .items_center()
+        .justify_center()
         .child(
             text(label.into())
-                .text_sm()
+                .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || theme().secondary_foreground),
         )
 }
 
-/// Primary accent button.
+/// Secondary desktop button with leading ShareX vector icon.
+pub fn secondary_icon_btn(
+    icon_key: &'static str,
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .h(px(28.0))
+        .px(px(10.0))
+        .gap(px(6.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().secondary)
+        .hover(|s| s.opacity(0.9))
+        .active(|s| s.opacity(0.75))
+        .disabled_style(|s| s.opacity(0.45))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(icon_svg_colored(icon_key, 14.0, move || theme().secondary_foreground))
+        .child(
+            text(label.into())
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().secondary_foreground),
+        )
+}
+
+/// Quiet ghost button for tertiary header utilities (`Hotkeys`, `Settings`, `About`).
+pub fn ghost_icon_btn(
+    icon_key: &'static str,
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .h(px(28.0))
+        .px(px(8.0))
+        .gap(px(5.0))
+        .rounded(px(6.0))
+        .bg(move || theme().card)
+        .hover(|s| s.bg(move || theme().secondary))
+        .active(|s| s.opacity(0.75))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(icon_svg_colored(icon_key, 14.0, move || theme().muted_foreground))
+        .child(
+            text(label.into())
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || theme().foreground),
+        )
+}
+
+/// Primary ShareX accent button (28px height).
 pub fn primary_btn(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
         .on_press(on_press)
-        .px_3()
-        .py_1()
+        .h(px(28.0))
+        .px(px(12.0))
         .rounded(px(6.0))
         .bg(move || theme().primary)
         .hover(|s| s.opacity(0.9))
         .active(|s| s.opacity(0.75))
         .disabled_style(|s| s.opacity(0.45))
+        .flex_row()
+        .items_center()
+        .justify_center()
         .child(
             text(label.into())
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(move || theme().primary_foreground),
+        )
+}
+
+/// Primary ShareX accent button with leading icon.
+pub fn primary_icon_btn(
+    icon_key: &'static str,
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .on_press(on_press)
+        .h(px(28.0))
+        .px(px(11.0))
+        .gap(px(6.0))
+        .rounded(px(6.0))
+        .bg(move || theme().primary)
+        .hover(|s| s.opacity(0.92))
+        .active(|s| s.opacity(0.78))
+        .disabled_style(|s| s.opacity(0.45))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(icon_svg_colored(icon_key, 14.0, move || theme().primary_foreground))
+        .child(
+            text(label.into())
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || theme().primary_foreground),
         )
 }
@@ -64,16 +241,19 @@ pub fn primary_btn(label: impl Into<SharedString>, on_press: impl Fn() + 'static
 pub fn danger_btn(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
         .on_press(on_press)
-        .px_3()
-        .py_1()
+        .h(px(28.0))
+        .px(px(10.0))
         .rounded(px(6.0))
         .bg(move || theme().destructive)
         .hover(|s| s.opacity(0.9))
         .active(|s| s.opacity(0.75))
         .disabled_style(|s| s.opacity(0.45))
+        .flex_row()
+        .items_center()
+        .justify_center()
         .child(
             text(label.into())
-                .text_sm()
+                .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || white()),
         )
@@ -88,14 +268,17 @@ pub fn pill_btn(
     button()
         .selected(active)
         .on_press(on_press)
-        .px_2()
-        .py_1()
-        .rounded(px(6.0))
+        .h(px(24.0))
+        .px(px(9.0))
+        .rounded(px(5.0))
         .border_1()
         .border_color(move || if active() { theme().primary } else { theme().border })
         .bg(move || if active() { theme().primary } else { theme().secondary })
         .hover(|s| s.opacity(0.9))
         .active(|s| s.opacity(0.75))
+        .flex_row()
+        .items_center()
+        .justify_center()
         .child(
             text(label.into())
                 .text_xs()
@@ -110,6 +293,60 @@ pub fn pill_btn(
         )
 }
 
+/// Segmented-control tab button meant to live inside [`segmented_group`].
+pub fn segment_btn(
+    label: impl Into<SharedString>,
+    active: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .selected(active)
+        .on_press(on_press)
+        .h(px(24.0))
+        .px(px(9.0))
+        .rounded(px(5.0))
+        .bg(move || if active() { theme().card } else { theme().muted })
+        .hover(|s| s.opacity(0.92))
+        .active(|s| s.opacity(0.78))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .child(
+            text(label.into())
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if active() {
+                        theme().foreground
+                    } else {
+                        theme().muted_foreground
+                    }
+                }),
+        )
+}
+
+/// Recessed segmented control container.
+pub fn segmented_group() -> View {
+    view()
+        .p(px(2.0))
+        .gap(px(2.0))
+        .rounded(px(7.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().muted)
+        .flex_row()
+        .items_center()
+}
+
+/// Vertical hairline separator for toolbars.
+pub fn toolbar_divider() -> View {
+    view()
+        .w(px(1.0))
+        .h(px(18.0))
+        .mx(px(4.0))
+        .bg(move || theme().border)
+}
+
 /// Compact themed single-line input box.
 pub fn styled_input(
     value: impl Fn() -> String + 'static,
@@ -122,8 +359,8 @@ pub fn styled_input(
         .on_change(on_change)
         .px_2()
         .py_1()
-        .h(px(30.0))
-        .rounded(px(6.0))
+        .h(px(28.0))
+        .rounded(px(5.0))
         .border_1()
         .border_color(move || theme().input)
         .bg(move || theme().background)
@@ -179,13 +416,13 @@ pub fn toggle_row(
                 .rounded(px(10.0))
                 .flex_row()
                 .items_center()
-                .bg(move || if checked() { theme().primary } else { theme().muted })
+                .bg(move || if checked() { theme().primary } else { theme().input })
                 .child(
                     view()
                         .w(px(16.0))
                         .h(px(16.0))
                         .rounded(px(8.0))
-                        .bg(move || theme().background)
+                        .bg(move || white())
                         .ml(move || if checked() { px(16.0) } else { px(0.0) }),
                 ),
         )

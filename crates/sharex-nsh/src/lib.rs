@@ -4,6 +4,7 @@
 
 pub mod editor;
 pub mod hotkeys;
+pub mod hotkeys_wayland;
 pub mod main_window;
 pub mod recording;
 pub mod region;
@@ -64,17 +65,24 @@ pub fn run_app(opts: state::LaunchOptions, listener: Option<single_instance::sys
         );
     }
 
-    platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<App>()),
+    let app_id = if opts.multi {
+        format!("{APP_ID}.multi-{}", std::process::id())
+    } else {
+        APP_ID.to_owned()
+    };
+    let code: std::process::ExitCode = platform::run_app(
+        platform::AppSource::Rust(platform::Root::of::<App>().tokens(ui::sharex_tokens())),
         platform::AppOptions {
             title: APP_TITLE.to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            app_id: APP_ID.to_owned(),
+            app_id,
             size: (980, 660),
             ..Default::default()
         },
     )
-    .into()
+    .into();
+    hotkeys::shutdown_hotkeys();
+    code
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
@@ -88,6 +96,17 @@ pub fn App() -> impl IntoElement {
     let ctrl = controller();
     let _ = ctrl.init_ui();
     ctrl.start_ui_pump();
+    {
+        let theme_opts = ctrl.core.lock().unwrap().config.theme_options.clone();
+        let appearance = if theme_opts.use_system_theme {
+            nsh_core::platform::Appearance::System
+        } else if !theme_opts.is_dark() {
+            nsh_core::platform::Appearance::Light
+        } else {
+            nsh_core::platform::Appearance::Dark
+        };
+        set_color_scheme(appearance);
+    }
     let launch = state::launch_options();
     if launch.editor_only.is_none() {
         // ShareX-Lite stays resident in the system tray when its last window closes.
@@ -185,7 +204,10 @@ fn tray_menu(ctrl: AppController) -> desktop::Tray {
                 }
             }),
             MenuItem::separator(),
-            MenuItem::new("Quit").on_select(desktop::quit),
+            MenuItem::new("Quit").on_select(|| {
+                hotkeys::unregister_all_active_hotkeys();
+                desktop::quit();
+            }),
         ])
 }
 

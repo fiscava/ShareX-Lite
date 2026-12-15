@@ -19,7 +19,7 @@ Most people use a small fraction of ShareX: region captures, scrolling captures,
 
 ## Strip
 
-Everything not needed for the above, including uploaders other than S3 and img.fish, OCR (`sharex-ocr` and `sharex-onnx`, keeping `HotkeyType::OCR`, `OcrOptions` / `OcrServiceLink`, and a minimal hook in `sharex-app` so OCR can be re-added later if needed), background remover, photo editor, image effects, media player/trimmer, updater/launcher, native messaging host, visual parity benchmark, tools, history, and non-English translations, subject to dependency analysis. A crate is only removed once nothing kept depends on it, or that dependency is cut first.
+Everything not needed for the above, including uploaders other than S3 and img.fish, OCR (`sharex-ocr` and `sharex-onnx`, keeping `HotkeyType::OCR`, `OcrOptions` / `OcrServiceLink`, and a minimal hook in `sharex-app` so OCR can be re-added later if needed), background remover, photo editor, image effects, media player/trimmer, updater/launcher, native messaging host, visual parity benchmark, tools, separate history windows (`sharex-history-ui`, while keeping `sharex-history` to be trimmed for unified main window history per `SXLIP002`), and non-English translations, subject to dependency analysis. A crate is only removed once nothing kept depends on it, or that dependency is cut first.
 
 ## Approach
 
@@ -34,6 +34,7 @@ Everything not needed for the above, including uploaders other than S3 and img.f
 - **Region capture annotations:** Keep in-region annotations (`sharex-editor`, `sharex-annotate`, `sharex-render`).
 - **Target platforms:** Keep all current target platforms, including `sharex-trigger` for Linux/Wayland compositor hotkeys.
 - **Translations:** No translations needed; ShareX-Lite is English-only going forward.
+- **History:** Remove separate History, Image History, and Stats windows (`sharex-history-ui`), while keeping `sharex-history` (to be trimmed) to back unified main window history per [SXLIP002](SXLIP002-unified-main-window-history.md).
 
 ## Hotkeys
 

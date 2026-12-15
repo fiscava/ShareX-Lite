@@ -40,17 +40,6 @@ fn windows() -> Vec<Opener> {
         ("actions toolbar", crate::actions_toolbar::show),
         ("actions toolbar editor", |cx| crate::actions_toolbar_editor::open(None, None, |_| {}, cx)),
         ("response window", |cx| crate::response_window::show(sharex_uploaders::UploadResult::default(), cx)),
-        ("update window", |cx| {
-            let release = crate::update_check::Release {
-                tag_name: "v99.0.0".into(),
-                html_url: String::new(),
-                body: String::new(),
-                prerelease: false,
-                draft: false,
-                published_at: String::new(),
-            };
-            crate::update_check::show(release, cx)
-        }),
         ("photo editor", |cx| {
             crate::photo_editor::open_in_front(cx, |cx| sharex_photo_editor_ui::show(Default::default(), Vec::new(), None, cx));
         }),

@@ -2,9 +2,7 @@
 //! a side panel, and the Team and Links sections with clickable links. One window at a time
 //! (`AboutWindowIntegration.Show`); Esc closes it.
 //!
-//! Not ported: the ShareX Clicker easter egg (SW-05, dropped). The update status under the product name (AS-11, #37)
-//! is checked when the window opens: "Checking for updates...", then "ShareX is up to date.", "Update check failed." or
-//! a button that opens the update window (`update_check`).
+//! Not ported: the ShareX Clicker easter egg (SW-05, dropped) and update checks (stripped in ShareX-Lite).
 
 use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
@@ -14,10 +12,8 @@ use gpui::{
     StatefulInteractiveElement, Styled, TextAlign, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use sharex_l10n::{main as m, tr};
-use crate::update_check::UpdateStatus;
 use sharex_ui::{hsla, Theme};
 use std::sync::Arc;
-use std::time::Instant;
 
 /// `HelpersLib/Links.cs`.
 mod links {
@@ -112,16 +108,7 @@ pub fn show(cx: &mut App) {
         });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let update_disabled = crate::state::AppState::get(cx).config.disable_update_check();
-        let entity = cx.new(|_| AboutWindow { product_name, logo: None, focus, update: UpdateStatus::Checking, update_disabled, opened: Instant::now() });
-        let weak = entity.downgrade();
-        crate::update_check::check_in_background(cx, move |status, cx| {
-            let _ = weak.update(cx, |this, cx| {
-                this.update = status;
-                cx.notify();
-            });
-        });
-        entity
+        cx.new(|_| AboutWindow { product_name, logo: None, focus })
     });
     opening.detached(opened, "About window", cx);
 }
@@ -149,11 +136,6 @@ pub struct AboutWindow {
     /// The logo and its size in device pixels, decoded again when the window's scale changes.
     logo: Option<(u32, Arc<RenderImage>)>,
     focus: FocusHandle,
-    update: UpdateStatus,
-    /// `SystemOptions.DisableUpdateCheck`: the update panel is hidden and no check runs.
-    update_disabled: bool,
-    /// When the window was made: `UpdateProgress`'s animation runs from then.
-    opened: Instant,
 }
 
 impl AboutWindow {
@@ -171,55 +153,8 @@ impl AboutWindow {
         self.logo.as_ref().map(|(_, image)| image.clone())
     }
 
-    /// `UpdatePanel` (`StackPanel Spacing="6"`): while checking, `UpdateProgress` (an indeterminate bar declared 180x3,
-    /// so Fluent's minimum 200x4) over the status text; then the text, or the "newer version" link that opens the update
-    /// window. The text inherits the window's 13, Normal; the link is an `about-link` like the section links.
-    fn update_status(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let text = |t: &'static str| div().w_full().text_align(TextAlign::Center).text_size(px(13.0)).font_weight(FontWeight::NORMAL).child(sharex_ui::line_text::wrapping(t));
-        let p = &theme.palette;
-        match &self.update {
-            UpdateStatus::Checking => div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(6.0))
-                .child(sharex_ui::progress::indeterminate_bar(self.opened.elapsed(), 4.0, p, window))
-                .child(text(tr(m::AboutWindow_CheckingForUpdates)))
-                .into_any_element(),
-            UpdateStatus::UpToDate => text(tr(m::AboutWindow_UpToDate)).into_any_element(),
-            UpdateStatus::Failed => text(tr(m::AboutWindow_UpdateCheckFailed)).into_any_element(),
-            UpdateStatus::Available(release) => {
-                let release = release.clone();
-                // The line rounded as the section links' is ([`Self::sections_view`]), and the 1px transparent border scaled.
-                let scale = window.scale_factor();
-                div()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("about-update-available")
-                            .text_font(theme.content_font_family)
-                            .line_height(px(sharex_ui::layout_round::round_up(LINK_FONT_SIZE * theme.content_line_height, scale)))
-                            .text_size(px(LINK_FONT_SIZE))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(hsla(p.link))
-                            .scaled_border(1.0)
-                            .border_color(gpui::transparent_black())
-                            .underline()
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |_, _, _, cx| crate::update_check::show(release.clone(), cx)))
-                            .map(|d| sharex_ui::focus::tab_stop(d, true, &theme.palette))
-                            .child(tr(m::AboutWindow_NewVersionAvailable)),
-                    )
-                    .into_any_element()
-            }
-        }
-    }
-
     /// The left column (`AboutPanel`): 300px wide, 24px padding.
-    fn side_panel(&self, theme: &Theme, logo: Option<Arc<RenderImage>>, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn side_panel(&self, theme: &Theme, logo: Option<Arc<RenderImage>>) -> impl IntoElement + use<> {
         let p = &theme.palette;
         div()
             .w(px(300.0))
@@ -267,8 +202,6 @@ impl AboutWindow {
                     .text_size(px(21.0))
                     .child(self.product_name.clone()),
             )
-            // `AboutDetailsPanel`: the update status.
-            .children((!self.update_disabled).then(|| self.update_status(theme, window, cx)))
             .child(div().flex_1())
             .child(
                 div()
@@ -384,7 +317,7 @@ impl Render for AboutWindow {
                     window.remove_window();
                 }
             }))
-            .child(self.side_panel(&theme, logo, window, cx))
+            .child(self.side_panel(&theme, logo))
             .child(self.sections_view(&theme, sharex_ui::focus::keyed_scroll("about-sections", window, cx), window.scale_factor()))
     }
 }

@@ -77,8 +77,8 @@ pub mod oauth_listener_window;
 pub mod pin_to_screen;
 pub mod recent_tasks;
 pub mod remote_storage_browser;
+pub(crate) mod editor_window;
 pub mod pin_to_screen_options;
-pub mod photo_editor;
 pub mod picker_types;
 pub(crate) mod platform;
 pub(crate) mod progress_ui;
@@ -1545,9 +1545,9 @@ Do you want to abort the active screen recording?");
     }
 
     #[test]
-    fn silent_startup_opens_the_photo_editor_without_main_window() {
+    fn silent_startup_opens_the_image_editor_without_main_window() {
         // `-PixelEditor` opens nothing: the Rust app has no Pixel editor (DIFFERENCES.md).
-        for (flag, expected_title) in [("-PhotoEditor", Some("ShareX - Photo editor")), ("-PixelEditor", None)] {
+        for (flag, expected_title) in [("-ImageEditor", Some("")), ("-PixelEditor", None)] {
             let dir = temp_dir(&format!("silent-startup-{}", flag.trim_start_matches('-')));
             let state = sandbox_state(&dir);
             let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
@@ -1567,11 +1567,11 @@ Do you want to abort the active screen recording?");
         }
     }
 
-    /// `-silent -PhotoEditor` at start-up reads the displays to place its window; started through `sharex_ui::launch`,
+    /// `-silent -ImageEditor` at start-up reads the displays to place its window; started through `sharex_ui::launch`,
     /// it does that before the platform's first callback, which on X11 runs with GPUI's client borrowed (#1277).
     #[test]
     fn startup_editors_open_before_a_borrowed_platform_callback() {
-        for (flag, expected_title) in [("-PhotoEditor", "ShareX - Photo editor")] {
+        for (flag, expected_title) in [("-ImageEditor", "")] {
             for flushed in [false, true] {
                 let dir = temp_dir(&format!("borrowed-callback-{}-{flushed}", flag.trim_start_matches('-')));
                 let state = sandbox_state(&dir);
@@ -1613,7 +1613,7 @@ Do you want to abort the active screen recording?");
         main_window::SHOWN_WITH_TOKEN.with_borrow_mut(Vec::clear);
         tx.try_send((vec![], Some("xdg-token_1".into()))).unwrap();
         tx.try_send((vec![], None)).unwrap();
-        tx.try_send((vec!["-silent".into(), "-PhotoEditor".into()], Some("unused".into()))).unwrap();
+        tx.try_send((vec!["-silent".into(), "-ImageEditor".into()], Some("unused".into()))).unwrap();
         tx.try_send((vec![], Some("xdg-token_2".into()))).unwrap();
         drop(tx);
 
@@ -1630,12 +1630,12 @@ Do you want to abort the active screen recording?");
     }
 
     #[test]
-    fn forwarded_cli_args_open_the_photo_editor_without_main_window() {
+    fn forwarded_cli_args_open_the_image_editor_without_main_window() {
         let dir = temp_dir("silent-forwarded-editors");
         let state = sandbox_state(&dir);
         let (platform, opened_titles) = crate::sys::test_platform::SilentStartupPlatform::new();
         let (tx, rx) = async_channel::bounded(4);
-        tx.try_send((vec!["-silent".into(), "-PhotoEditor".into()], None)).unwrap();
+        tx.try_send((vec!["-silent".into(), "-ImageEditor".into()], None)).unwrap();
         // The Rust app has no Pixel editor: `-PixelEditor` opens nothing, and not the main window either.
         tx.try_send((vec!["-silent".into(), "-PixelEditor".into()], Some("a-token".into()))).unwrap();
         drop(tx);
@@ -1646,7 +1646,7 @@ Do you want to abort the active screen recording?");
             start_forwarded_args_loop(rx, cx);
         });
 
-        assert_eq!(opened_titles.borrow().as_slice(), &["ShareX - Photo editor"]);
+        assert_eq!(opened_titles.borrow().as_slice(), &[""]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

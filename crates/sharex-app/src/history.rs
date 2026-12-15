@@ -32,8 +32,7 @@ fn services(cx: &App) -> HistoryServices {
         // as it is until it is refreshed.
         upload_file: Some(Rc::new(|path, cx| upload_history_file(path, cx))),
         edit_image: Some(Rc::new(|path, cx| crate::jobs::annotate_image_from_file(path, cx))),
-        // `OpenPhotoEditor(filePath)`.
-        edit_image_in_photo_editor: Some(Rc::new(|path, cx| crate::photo_editor::open(vec![path.to_path_buf()], None, None, cx))),
+        edit_image_in_photo_editor: None,
         analyze_image: Some(Rc::new(|path, cx| {
             let task = AppState::get(cx).default_task_settings();
             crate::analyze_image_window::show(Some(path.to_path_buf()), &task, cx);

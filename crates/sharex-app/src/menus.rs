@@ -381,12 +381,6 @@ fn tool_categories(cx: &App, _hide: bool) -> Vec<ToolCategory> {
             tool(stringify!($key), tr(m::$key), $icon)
         };
     }
-    let new_badge = |mut e: ToolEntry| {
-        e.badge = Some(tr(m::MainMenuBuilder_NewBadge).into());
-        e
-    };
-    let mut photo_editor = new_badge(t!(MainMenuBuilder_PhotoEditor, i::LAYERS));
-    photo_editor.action = Rc::new(job(HotkeyType::PhotoEditor));
     let mut image_editor = t!(MainMenuBuilder_ImageEditor, i::IMAGE_EDITOR);
     image_editor.action = Rc::new(job(HotkeyType::ImageEditor));
     let mut ruler = t!(MainMenuBuilder_Ruler, i::MEASURE);
@@ -446,7 +440,6 @@ fn tool_categories(cx: &App, _hide: bool) -> Vec<ToolCategory> {
                 image_resizer,
                 image_splitter,
                 image_thumbnailer,
-                photo_editor,
                 image_viewer,
                 image_watermark,
             ],

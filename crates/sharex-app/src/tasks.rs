@@ -242,8 +242,8 @@ fn open_task_editor(image: image::RgbaImage, task: &TaskSettings, background: bo
         ..Default::default()
     };
     // Upload file (Ctrl+U) with Process images during file upload gets here inside the main window's update.
-    crate::photo_editor::on_target_screen(cx, move |screen, cx| {
-        crate::photo_editor::open_in_front(cx, |cx| {
+    crate::editor_window::on_target_screen(cx, move |screen, cx| {
+        crate::editor_window::open_in_front(cx, |cx| {
             let opening = sharex_editor::open_editor_task(image, options, config, screen, cx, done);
             cx.spawn(async move |_| {
                 let opened = opening.await;
@@ -289,16 +289,6 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         });
         return;
     }
-    if jobs.contains(AfterCaptureTasks::OpenInPhotoEditor) {
-        // `TaskHelpers.OpenPhotoEditorTask`, after Annotate image: the task goes on with the edited image, or with
-        // the one it had when the editor gives none back.
-        let mut rest = task.clone();
-        rest.after_capture_job.set(AfterCaptureTasks::OpenInPhotoEditor, false);
-        let original = image.clone();
-        crate::photo_editor::open_task(image, &task, move |edited, cx| run_image_task(edited.unwrap_or(original), metadata, rest, file_name, cx), cx);
-        return;
-    }
-
     let id = AppState::get_mut(cx).alloc_task_id();
     // One image shared by the task and the jobs below: a full screen capture is tens of MB, too much to copy.
     let image = Arc::new(image);

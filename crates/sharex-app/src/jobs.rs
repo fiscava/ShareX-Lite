@@ -111,8 +111,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
             Some(ref path) => annotate_image_from_file_with_options(path, Some(task.clone()), task.image_editor_options(), cx),
             None => open_image_editor(cx),
         },
-        // `OpenPhotoEditor(filePath, safeTaskSettings)`.
-        HotkeyType::PhotoEditor => crate::photo_editor::open(file_path.clone().into_iter().collect(), None, Some(task.clone()), cx),
+        HotkeyType::PhotoEditor => {}
         // The Pixel editor is not part of the Rust app (DIFFERENCES.md): a hotkey or workflow kept from older settings
         // does nothing.
         HotkeyType::PixelEditor => {}
@@ -776,7 +775,7 @@ pub fn open_image_editor(cx: &mut App) {
         run_tasks: Some(editor_run_tasks(task)),
         ..Default::default()
     };
-    crate::photo_editor::on_target_screen(cx, move |screen, cx| {
+    crate::editor_window::on_target_screen(cx, move |screen, cx| {
         let opening = sharex_editor::open_editor_window(sharex_editor::blank_image(), None, options, config, screen, cx);
         log_editor_open_error(opening, cx);
     });
@@ -792,7 +791,7 @@ pub fn annotate_image(image: image::RgbaImage, cx: &mut App) {
         run_tasks: Some(editor_run_tasks(task)),
         ..Default::default()
     };
-    let opening = sharex_editor::open_editor_window(image, None, options, config, crate::photo_editor::target_screen(cx), cx);
+    let opening = sharex_editor::open_editor_window(image, None, options, config, crate::editor_window::target_screen(cx), cx);
     log_editor_open_error(opening, cx);
 }
 
@@ -829,7 +828,7 @@ fn open_editor_on_file(path: &std::path::Path, task: Option<TaskSettings>, optio
                 ..Default::default()
             };
             let path = path.to_path_buf();
-            crate::photo_editor::on_target_screen(cx, move |screen, cx| {
+            crate::editor_window::on_target_screen(cx, move |screen, cx| {
                 let opening = sharex_editor::open_editor_window(image, Some(path), options, config, screen, cx);
                 log_editor_open_error(opening, cx);
             });

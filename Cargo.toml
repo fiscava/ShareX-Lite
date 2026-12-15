@@ -36,7 +36,6 @@ sharex-session = { path = "crates/sharex-session" }
 sharex-record = { path = "crates/sharex-record" }
 sharex-tools = { path = "crates/sharex-tools" }
 sharex-photo-editor = { path = "crates/sharex-photo-editor" }
-sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }
 
 # Imaging.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico", "tiff"] }

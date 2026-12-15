@@ -152,7 +152,6 @@ pub(super) enum Command {
     Upload,
     Download,
     EditImage,
-    PhotoEditor,
     ResizeImage,
     TrimGif,
     BeautifyImage,
@@ -310,7 +309,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(uploads && idle && s.file_exists, keyed(Command::Upload, tr(m::MainWindow_UploadSelectedFile), i::FILE_UPLOAD, "Ctrl+U"));
     add(idle && s.file_url, keyed(Command::Download, tr(m::MainWindow_DownloadSelectedUrl), i::DOWNLOAD, "Ctrl+D"));
     add(idle && s.image_file, keyed(Command::EditImage, tr(m::MainWindow_EditImage), i::IMAGE_EDITOR, "Ctrl+E"));
-    add(idle && any_image, item(Command::PhotoEditor, tr(m::MainWindow_EditImageInPhotoEditor), i::LAYERS));
     add(idle && any_image, item(Command::ResizeImage, tr(m::MainWindow_ResizeImage), i::RESIZE));
     add(idle && s.gif_file, item(Command::TrimGif, tr(m::MainWindow_TrimAnimatedGif), i::SCISSORS));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
@@ -991,13 +989,6 @@ impl MainWindow {
             Command::QrCode => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.url) {
                     crate::qr_code_window::show(crate::qr_code_window::Start::Text(t.url.clone().unwrap_or_default()), cx);
-                }
-            }
-            // `UploadInfoManager.EditImageInPhotoEditor`: every selected image file, in one editor.
-            Command::PhotoEditor => {
-                let files: Vec<PathBuf> = tasks.iter().zip(&statuses).filter(|(_, s)| s.image_file).map(|(t, _)| file(t)).collect();
-                if !files.is_empty() {
-                    crate::photo_editor::open(files, None, None, cx);
                 }
             }
             // `UploadInfoManager.TrimAnimatedGif`: `OpenAnimatedGifTrimmer` with the first selected task's GIF.

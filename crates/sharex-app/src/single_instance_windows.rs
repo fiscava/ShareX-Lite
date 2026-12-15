@@ -39,9 +39,6 @@ fn windows() -> Vec<Opener> {
         ("actions toolbar", crate::actions_toolbar::show),
         ("actions toolbar editor", |cx| crate::actions_toolbar_editor::open(None, None, |_| {}, cx)),
         ("response window", |cx| crate::response_window::show(sharex_uploaders::UploadResult::default(), cx)),
-        ("photo editor", |cx| {
-            crate::photo_editor::open_in_front(cx, |cx| sharex_photo_editor_ui::show(Default::default(), Vec::new(), None, cx));
-        }),
     ];
     #[cfg(feature = "routes-ui")]
     windows.push(("destination routes", crate::destination_routes::open));

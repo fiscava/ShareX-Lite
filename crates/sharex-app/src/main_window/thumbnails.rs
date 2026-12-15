@@ -638,8 +638,6 @@ impl MainWindow {
         let ids: std::collections::HashSet<u64> = AppState::get(cx).tasks.iter().map(|t| t.id).collect();
         let pointer = sharex_ui::list_item::pointer("thumbnail-cards", |k| k.parse::<u64>().is_ok_and(|id| ids.contains(&id)), window, cx);
         self.thumbnails.pointer = Some(pointer.clone());
-        // The cards drawn this frame are recorded again as they are painted.
-        self.combine.cards.borrow_mut().clear();
         let entity = cx.entity();
         let list = uniform_list("thumbnail-rows", rows, cx.processor(|this, range, window, cx| this.thumbnail_rows(range, window, cx)))
             .track_scroll(&self.thumbnails.scroll)
@@ -817,9 +815,7 @@ impl MainWindow {
                         .overflow_hidden()
                         .child(div().h_full().w(gpui::relative(fraction)).rounded(px(3.0)).bg(hsla(p.accent_start))),
                 )
-            })
-            // `IsCombineTarget`: the drop zones while another thumbnail's image is dragged over this one.
-            .children(self.combine_overlay(id, &p));
+            });
         if let Some(path) = task.file_path.clone().filter(|p| can_be_animated(p)) {
             let max_size = tw.max(th) * 2;
             preview = preview.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -861,7 +857,6 @@ impl MainWindow {
             .child(preview)
             .when(show_title && title_location == ThumbnailTitleLocation::Bottom, |d| d.child(title_row("title-bottom")))
             .when(keyboard_focused, |d| d.child(focus_adorner(&p)))
-            .child(self.card_bounds_recorder(id))
             .child(self.task_menu.task_recorder(id, 1.0))
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 this.press_task(id, &e.modifiers, e.position, window, cx);

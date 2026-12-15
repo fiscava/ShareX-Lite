@@ -41,8 +41,6 @@ use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
-use crate::image_resizer::{create_parent_folder, unpremultiply};
-
 mod jpeg;
 
 /// The largest dimension a preview may have (`ImageConverterService.MaxPreviewDimension`).
@@ -412,7 +410,16 @@ impl Default for ConvertOptions {
 /// [`MAX_PREVIEW_DIMENSION`], keeping the aspect ratio, with each side at least 1 pixel. Halves round
 /// to the even side, like C#'s `Math.Round`.
 pub fn preview_size(width: u32, height: u32) -> (u32, u32) {
-    crate::image_resizer::preview_size(width, height)
+    let largest_dimension = width.max(height);
+    if largest_dimension <= MAX_PREVIEW_DIMENSION {
+        return (width, height);
+    }
+
+    let scale = f64::from(MAX_PREVIEW_DIMENSION) / f64::from(largest_dimension);
+    (
+        (f64::from(width) * scale).round_ties_even().max(1.0) as u32,
+        (f64::from(height) * scale).round_ties_even().max(1.0) as u32,
+    )
 }
 
 /// The result of [`create_preview`] (`ImageConverterPreview`): the encoded bytes and the source
@@ -514,21 +521,27 @@ pub fn can_convert(has_images: bool, output_folder: &Path, output_file_name: &st
 /// `HelpersOptions.RotateImageByExifOrientationData` (on by default) is on. Returns nothing when the file
 /// cannot be decoded, like the null of the legacy code.
 pub fn load_image(file_path: &Path) -> Option<RgbaImage> {
-    crate::image_resizer::load_image(file_path)
+    crate::load_image(file_path).ok()
 }
 
-/// `ConvertImages`' name building: replace every [`FILE_NAME_TOKEN`] in the template with the source
-/// image's name without its extension, case-sensitively, like `string.Replace(...,
-/// StringComparison.Ordinal)`.
+/// `ResizeImages`' name building: replace every [`FILE_NAME_TOKEN`] in the template with the source image's
+/// name without its extension, case-sensitively, like `string.Replace(..., StringComparison.Ordinal)`.
 pub fn output_file_name(file_name_template: &str, source_name: &str) -> String {
-    crate::image_resizer::output_file_name(file_name_template, source_name)
+    file_name_template.replace(FILE_NAME_TOKEN, source_name)
 }
 
-/// `Path.GetFileNameWithoutExtension` for the token: the final component of `file_path`, cut at its
-/// last dot. A name that is only an extension (".gitignore") has an empty stem, and a trailing dot is
-/// dropped ("photo." is "photo"), exactly like the C# helper; a name with no dot is itself.
+/// `Path.GetFileNameWithoutExtension` for the token: the final component of `file_path`, cut at its last
+/// dot. A name that is only an extension (".gitignore") has an empty stem, and a trailing dot is dropped
+/// ("photo." is "photo"), exactly like the C# helper; a name with no dot is itself.
 pub fn source_stem(file_path: &Path) -> String {
-    crate::image_resizer::source_stem(file_path)
+    let name = file_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match name.rfind('.') {
+        Some(dot) => name[..dot].to_string(),
+        None => name,
+    }
 }
 
 /// The output path for one image (`ConvertImages`): the folder joined with the filled-in template,
@@ -542,13 +555,92 @@ pub fn build_output_path(
     source_name: &str,
     format: ImageConverterOutputFormat,
 ) -> PathBuf {
-    crate::image_resizer::output_path(output_folder, file_name_template, source_name, format.extension())
+    let name = output_file_name(file_name_template, source_name);
+    let combined = if name.is_empty() {
+        output_folder.to_path_buf()
+    } else {
+        output_folder.join(name)
+    };
+    change_extension(&combined, format.extension())
+}
+
+fn change_extension(path: &Path, extension: &str) -> PathBuf {
+    let text = path.to_string_lossy();
+    if text.is_empty() {
+        return PathBuf::new();
+    }
+
+    let mut cut = text.len();
+    for (index, character) in text.char_indices().rev() {
+        if std::path::is_separator(character) {
+            break;
+        }
+        if character == '.' {
+            cut = index;
+            break;
+        }
+    }
+
+    let mut changed = text[..cut].to_string();
+    if !extension.starts_with('.') {
+        changed.push('.');
+    }
+    changed.push_str(extension);
+    PathBuf::from(changed)
 }
 
 /// The output folder rule of `AddFiles`: when the folder is still empty it becomes the folder of the
 /// first added image, so output lands beside its sources.
 pub fn default_output_folder(first_image: &Path) -> &Path {
-    crate::image_resizer::default_output_folder(first_image)
+    first_image.parent().unwrap_or(Path::new(""))
+}
+
+fn create_parent_folder(file_path: &Path) -> Result<()> {
+    if let Some(parent) = file_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create the output folder {}", parent.display()))?;
+    }
+    Ok(())
+}
+
+fn unpremultiply(accumulator: &[f32; 4]) -> Rgba<u8> {
+    let alpha = accumulator[3].round().clamp(0.0, 255.0);
+    if alpha <= 0.0 {
+        return Rgba([0, 0, 0, 0]);
+    }
+    let mut pixel = [0_u8; 4];
+    for channel in 0..3 {
+        pixel[channel] = (accumulator[channel] / accumulator[3])
+            .round()
+            .clamp(0.0, 255.0) as u8;
+    }
+    pixel[3] = alpha as u8;
+    Rgba(pixel)
+}
+
+fn fill_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
+    let mut output = RgbaImage::new(source.width(), source.height());
+    for (destination, source) in output.pixels_mut().zip(source.pixels()) {
+        let source_alpha = u32::from(source.0[3]);
+        let inverse_alpha = 255 - source_alpha;
+        let color_alpha = u32::from(color.0[3]);
+
+        let alpha = source_alpha * 255 + color_alpha * inverse_alpha;
+        destination.0[3] = ((alpha + 127) / 255).min(255) as u8;
+        if alpha == 0 {
+            continue;
+        }
+
+        for channel in 0..3 {
+            let blended = u32::from(source.0[channel]) * source_alpha * 255
+                + u32::from(color.0[channel]) * color_alpha * inverse_alpha;
+            destination.0[channel] = ((blended + alpha / 2) / alpha).min(255) as u8;
+        }
+    }
+    output
 }
 
 /// Encodes `image` with `options` into memory: the converter's encoder for the capture pipeline's
@@ -756,7 +848,7 @@ fn has_transparency(image: &RgbaImage) -> bool {
 /// opaque colour gives an opaque result, and an opaque source is kept as it is.
 fn flatten_background(source: &RgbaImage, color: Rgba<u8>) -> RgbaImage {
     // Legacy builds the background with `new SKColor(r, g, b)`: it is always opaque, whatever alpha the window colour has.
-    crate::image_resizer::fill_background(source, Rgba([color.0[0], color.0[1], color.0[2], 255]))
+    fill_background(source, Rgba([color.0[0], color.0[1], color.0[2], 255]))
 }
 
 /// `ImageConverterService.CreatePreviewBitmap`: the source stretched over `width` x `height` with the
@@ -2206,9 +2298,19 @@ pub(crate) mod gif {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{solid, temp_folder};
     use image::{ColorType, GenericImageView};
     use std::collections::HashSet;
+
+    fn solid(width: u32, height: u32, color: Rgba<u8>) -> RgbaImage {
+        RgbaImage::from_pixel(width, height, color)
+    }
+
+    fn temp_folder(tool: &str, name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("sharex-imaging-{tool}-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("create the test folder");
+        folder
+    }
 
     const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
     const BLUE: Rgba<u8> = Rgba([0, 0, 255, 255]);

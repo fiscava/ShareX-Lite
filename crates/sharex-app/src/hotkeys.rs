@@ -544,7 +544,7 @@ fn trigger_index(index: usize, cx: &mut App) {
     state.last_trigger = Some(now);
     // `DisableHotkeysOnFullscreen`: nothing while a full screen application (a game, a video) is in front. The press
     // still counts for the repeat limit, as the host checks the limit before `HotkeyManager` sees the press.
-    if fullscreen_blocks && sharex_tools::inspect_window::is_active_window_fullscreen() {
+    if fullscreen_blocks && sharex_capture::is_active_window_fullscreen() {
         return;
     }
     sharex_capture::profile::start("hotkey received");

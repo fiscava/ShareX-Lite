@@ -1384,3 +1384,35 @@ impl Screenshot {
         correct_hdr(&mut self.image, self.origin)
     }
 }
+
+/// `CaptureHelpers.IsActiveWindowFullscreen`: whether the foreground window covers its monitor (always `false` where
+/// ShareX can't tell, outside Windows).
+pub fn is_active_window_fullscreen() -> bool {
+    sys::is_active_window_fullscreen()
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn covers_monitor(class_name: &str, window: PixelRect, monitor: PixelRect) -> bool {
+    if ["Progman", "WorkerW"].iter().any(|c| c.eq_ignore_ascii_case(class_name)) {
+        return false;
+    }
+    window.x <= monitor.x
+        && monitor.x + monitor.width as i32 <= window.x + window.width as i32
+        && window.y <= monitor.y
+        && monitor.y + monitor.height as i32 <= window.y + window.height as i32
+}
+
+#[cfg(test)]
+mod fullscreen_tests {
+    use super::*;
+
+    #[test]
+    fn a_window_covering_its_monitor_is_fullscreen_unless_it_is_the_desktop() {
+        let monitor = PixelRect { x: 0, y: 0, width: 1920, height: 1080 };
+        assert!(covers_monitor("UnityWndClass", monitor, monitor));
+        assert!(covers_monitor("Chrome_WidgetWin_1", PixelRect { x: -8, y: -8, width: 1936, height: 1096 }, monitor));
+        assert!(!covers_monitor("Notepad", PixelRect { x: 0, y: 0, width: 1920, height: 1040 }, monitor));
+        assert!(!covers_monitor("WorkerW", monitor, monitor));
+        assert!(!covers_monitor("progman", monitor, monitor));
+    }
+}

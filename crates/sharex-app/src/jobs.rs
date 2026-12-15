@@ -115,44 +115,36 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         // The Pixel editor is not part of the Rust app (DIFFERENCES.md): a hotkey or workflow kept from older settings
         // does nothing.
         HotkeyType::PixelEditor => {}
-        HotkeyType::ClassicRuler => classic_ruler(&task, cx),
+        HotkeyType::ClassicRuler => {}
         HotkeyType::OpenHistory => {}
-        HotkeyType::Ruler => crate::ruler::open(cx),
+        HotkeyType::Ruler => {}
         HotkeyType::ImageBeautifier => open_image_beautifier(file_path.clone(), task.clone(), cx),
-        // `MouseHighlighterManager.Toggle` with the task's tools settings.
-        HotkeyType::MouseHighlighter => crate::mouse_highlighter::toggle(&task.tools().mouse_highlighter_options, cx),
-        HotkeyType::ImageComparer => crate::image_comparer_window::show(cx),
+        HotkeyType::MouseHighlighter => {}
+        HotkeyType::ImageComparer => {}
         HotkeyType::BackgroundRemover => {}
-        HotkeyType::BorderlessWindow => crate::borderless_window_window::show(&task, cx),
-        HotkeyType::ActiveWindowBorderless => crate::borderless_window_window::toggle_active_window(&task),
-        // `OpenQRCode`, or the scan of a file passed in (`OpenQRCodeScanFromImageFile`).
-        HotkeyType::QRCode => match file_path.clone() {
-            Some(path) => crate::qr_code_window::show(crate::qr_code_window::Start::ImageFile(path), cx),
-            None => crate::qr_code_window::open(cx),
-        },
-        // `AnalyzeImage(filePath)` or `AnalyzeImage()`, with the task's tools settings.
-        HotkeyType::AnalyzeImage => crate::analyze_image_window::show(file_path.clone(), &task, cx),
+        HotkeyType::BorderlessWindow => {}
+        HotkeyType::ActiveWindowBorderless => {}
+        HotkeyType::QRCode => {}
+        HotkeyType::AnalyzeImage => {}
         // `OCRImage`: OCR is stripped in ShareX-Lite; keep this hook point for future re-addition.
         HotkeyType::OCR => {
             let _ = (file_path, task, cx);
         }
-        HotkeyType::QRCodeDecodeFromScreen => crate::qr_code_window::show(crate::qr_code_window::Start::ScanScreen, cx),
-        HotkeyType::QRCodeScanRegion => crate::qr_code_window::show(crate::qr_code_window::Start::ScanRegion, cx),
-        HotkeyType::ColorPicker => crate::color_picker_window::show(&task, cx),
-        HotkeyType::ScreenColorPicker => crate::screen_color_picker::open(&task, cx),
-        HotkeyType::ImageResizer => crate::image_resizer_window::show(Vec::new(), cx),
-        HotkeyType::ImageSplitter => crate::image_splitter_window::show(cx),
-        HotkeyType::ImageCombiner => crate::image_combiner_window::show(Vec::new(), task, cx),
-        HotkeyType::ImageConverter => crate::image_converter_window::show(Vec::new(), cx),
-        HotkeyType::IconConverter => crate::icon_converter_window::show(cx),
-        HotkeyType::ImageThumbnailer => crate::image_thumbnailer_window::show(cx),
-        HotkeyType::VideoThumbnailer => crate::video_thumbnailer_window::show(task, cx),
-        // `OpenVideoConverter(filePath)`.
-        HotkeyType::VideoConverter => crate::video_converter_window::show(file_path.clone(), task, cx),
-        // `OpenAnimatedGifTrimmer(filePath, safeTaskSettings)`.
-        HotkeyType::AnimatedGifTrimmer => crate::animated_gif_trimmer_window::show(file_path.clone(), task, cx),
+        HotkeyType::QRCodeDecodeFromScreen => {}
+        HotkeyType::QRCodeScanRegion => {}
+        HotkeyType::ColorPicker => {}
+        HotkeyType::ScreenColorPicker => {}
+        HotkeyType::ImageResizer => {}
+        HotkeyType::ImageSplitter => {}
+        HotkeyType::ImageCombiner => {}
+        HotkeyType::ImageConverter => {}
+        HotkeyType::IconConverter => {}
+        HotkeyType::ImageThumbnailer => {}
+        HotkeyType::VideoThumbnailer => {}
+        HotkeyType::VideoConverter => {}
+        HotkeyType::AnimatedGifTrimmer => {}
         HotkeyType::VideoTrimmer => {}
-        HotkeyType::ImageWatermark => crate::image_watermark_window::show(cx),
+        HotkeyType::ImageWatermark => {}
         HotkeyType::ImageEffects => {}
         // `OpenImageViewer(filePath)` for a file that exists, else the file picker.
         HotkeyType::ImageViewer => match file_path {
@@ -171,21 +163,18 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
             None => crate::pin_to_screen::pin_from_file(task, cx),
         },
         HotkeyType::PinToScreenCloseAll => crate::pin_to_screen::close_all(cx),
-        HotkeyType::NetworkMonitor => crate::network_monitor_window::show(cx),
-        HotkeyType::MonitorTest => crate::monitor_test_window::show(cx),
-        HotkeyType::ClipboardViewer => crate::clipboard_viewer_window::show(cx),
-        HotkeyType::HashCheck => crate::hash_checker_window::show(file_path, &task, cx),
-        HotkeyType::Metadata => crate::metadata_window::show(file_path, cx),
-        HotkeyType::StripMetadata => match file_path {
-            Some(path) => strip_metadata(path, task.clone(), cx),
-            None => strip_metadata_dialog(task.clone(), cx),
-        },
+        HotkeyType::NetworkMonitor => {}
+        HotkeyType::MonitorTest => {}
+        HotkeyType::ClipboardViewer => {}
+        HotkeyType::HashCheck => {}
+        HotkeyType::Metadata => {}
+        HotkeyType::StripMetadata => {}
         HotkeyType::FileUpload => match file_path {
             Some(path) => crate::upload_jobs::upload_file(path, task, cx),
             None => crate::upload_jobs::upload_file_dialog(task, cx),
         },
         HotkeyType::FolderUpload => crate::upload_jobs::upload_folder_dialog(task, cx),
-        HotkeyType::IndexFolder => crate::directory_indexer_window::index_folder_dialog(cx),
+        HotkeyType::IndexFolder => {}
         HotkeyType::ClipboardUpload => crate::upload_jobs::clipboard_upload(task, cx),
         HotkeyType::ClipboardUploadWithContentViewer => crate::upload_dialogs::show_clipboard_upload(task, cx),
         HotkeyType::UploadText => crate::upload_dialogs::show_text_upload(task, cx),
@@ -195,7 +184,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         HotkeyType::StopUploads => crate::upload::stop_all(cx),
         HotkeyType::OpenImageHistory => {}
         HotkeyType::OpenMainWindow => crate::main_window::activate(cx),
-        HotkeyType::InspectWindow => crate::inspect_window::show(cx),
+        HotkeyType::InspectWindow => {}
         HotkeyType::OpenScreenshotsFolder => {
             // `TaskHelpers.OpenScreenshotsFolder`: the sub folder when it exists, else the parent folder.
             let state = AppState::get(cx);
@@ -315,7 +304,7 @@ pub fn capture(kind: CaptureKind, task: TaskSettings, auto_hide: bool, cx: &mut 
         }
         // `CaptureAutoHideDesktopIcons`: hidden unless a full screen application is in front, and shown again after.
         let icons_hidden = auto_hide_icons
-            && !sharex_tools::inspect_window::is_active_window_fullscreen()
+            && !sharex_capture::is_active_window_fullscreen()
             && sharex_capture::desktop_icons_visible()
             && sharex_capture::set_desktop_icons_visible(false);
         if hide || icons_hidden {
@@ -667,22 +656,6 @@ pub fn region_options(rc: &sharex_core::settings::task::RegionCaptureOptions) ->
         cursor: None,
         last_regions: Vec::new(),
         editor_options: None,
-    }
-}
-
-/// `TaskHelpers.OpenClassicRuler`: the classic ruler over a frozen screenshot, with the task's Region Capture options.
-fn classic_ruler(task: &TaskSettings, cx: &mut App) {
-    let task = task.clone();
-    crate::tray_menu::after_menu_gone(cx, move |cx| classic_ruler_now(&task, cx));
-}
-
-fn classic_ruler_now(task: &TaskSettings, cx: &mut App) {
-    let screenshot = match sharex_capture::capture_all() {
-        Ok(s) => s,
-        Err(e) => return log::error!("capture failed: {e:#}"),
-    };
-    if let Err(e) = sharex_region::classic_ruler(screenshot, region_options(&task.capture().region_capture_options), cx) {
-        log::error!("classic ruler failed: {e:#}");
     }
 }
 
@@ -1063,11 +1036,21 @@ pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
     }
 }
 
+fn format_extension(f: sharex_core::ImageFormat) -> &'static str {
+    match f {
+        sharex_core::ImageFormat::PNG => "png",
+        sharex_core::ImageFormat::JPEG => "jpg",
+        sharex_core::ImageFormat::WEBP => "webp",
+        sharex_core::ImageFormat::GIF => "gif",
+        sharex_core::ImageFormat::BMP => "bmp",
+    }
+}
+
 /// Where the editor's Save puts an image that has no file yet: the task's screenshots folder and a file name from its
 /// name pattern in its image format (`GetScreenshotsFolder`, `GetFileName(taskSettings, ImageFormat.GetFileExtension())`).
 fn editor_new_file_path(task: &TaskSettings, cx: &mut App) -> std::path::PathBuf {
     let metadata = TaskMetadata::default();
-    let extension = crate::video_thumbnailer_window::format_extension(task.image().image_format);
+    let extension = format_extension(task.image().image_format);
     let state = AppState::get_mut(cx);
     let folder = sharex_core::task_helpers::get_screenshots_folder(&state.paths, &state.config, task, &metadata);
     let name = sharex_core::task_helpers::get_file_name(&mut state.config, task, Some(extension), &metadata);
@@ -1181,247 +1164,6 @@ fn screenshots_folder_to_open(sub: std::path::PathBuf, parent: std::path::PathBu
         sub
     } else {
         parent
-    }
-}
-
-/// `TaskHelpers.StripMetadata()`: asks for a file (`FileHelpers.BrowseFile`), then strips it; nothing happens when
-/// the dialog is cancelled.
-fn strip_metadata_dialog(task: TaskSettings, cx: &mut App) {
-    let receiver = sharex_ui::open_dialog::prompt_for_paths(sharex_ui::open_dialog::OpenOptions::file().file_types(crate::picker_types::every_file_types()), cx);
-    cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = receiver.await
-            && let Some(file) = paths.into_iter().next()
-        {
-            cx.update(|cx| strip_metadata(file, task, cx));
-        }
-    })
-    .detach();
-}
-
-/// `TaskHelpers.StripMetadata(filePath)`: strips the file's metadata off the UI thread and shows the error box
-/// (`Exception.ShowError`) when that fails, or plays the ActionCompleted sound when it worked.
-fn strip_metadata(path: std::path::PathBuf, task: TaskSettings, cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let failure = sharex_ui::large_stack::spawn("strip-metadata", move || strip_failure(&path))
-            .await
-            .unwrap_or_else(|e| Some(crate::message_box::MessageBox::error(e.to_string())));
-        match failure {
-            Some(failure) => cx.update(|cx| crate::message_box::show_over_active(failure, |_, _, _| {}, cx)),
-            None => crate::sound::play(sharex_core::NotificationSound::ActionCompleted, &task),
-        }
-    })
-    .detach();
-}
-
-/// The files a metadata strip is running on, by canonical path, and the signal a waiting strip wakes on.
-static STRIPPING: std::sync::LazyLock<(std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>, std::sync::Condvar)> =
-    std::sync::LazyLock::new(Default::default);
-
-/// Holds one file for a metadata strip; dropping it lets the next strip of that file start.
-pub(crate) struct StripLock(std::path::PathBuf);
-
-impl StripLock {
-    /// Waits until no other strip holds `path` (compared by canonical path, or as given when it cannot be resolved), then
-    /// holds it. The strip runs off the UI thread, so a second press while the first still runs would strip the file
-    /// twice at once; the in-place formats fail the second open. C# strips on the UI thread, so the second press runs
-    /// after the first, and waiting here keeps that order. Blocks: call it off the UI thread.
-    pub(crate) fn acquire(path: &std::path::Path) -> Self {
-        let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let (set, signal) = &*STRIPPING;
-        let mut held = set.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        while held.contains(&key) {
-            held = signal.wait(held).unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
-        held.insert(key.clone());
-        StripLock(key)
-    }
-}
-
-impl Drop for StripLock {
-    fn drop(&mut self) {
-        let (set, signal) = &*STRIPPING;
-        set.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.0);
-        signal.notify_all();
-    }
-}
-
-/// Strips `path`, after any strip of the same file still running ([`StripLock`]); the error box to show when that
-/// fails, None when it worked.
-fn strip_failure(path: &std::path::Path) -> Option<crate::message_box::MessageBox> {
-    let _lock = StripLock::acquire(path);
-    match sharex_tools::metadata::strip(path) {
-        Ok(()) => None,
-        Err(e) => {
-            log::warn!("failed to strip metadata of {}: {e}", path.display());
-            Some(crate::message_box::MessageBox::error(e.to_string()))
-        }
-    }
-}
-
-#[cfg(test)]
-mod strip_metadata_tests {
-    use super::{StripLock, strip_failure};
-
-    use crate::test_support::temp_dir;
-
-    fn png_crc32(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for &b in chunk_type.iter().chain(data) {
-            crc ^= u32::from(b);
-            for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-            }
-        }
-        !crc
-    }
-
-    fn save_png_with_text(path: &std::path::Path, keyword: &str, text: &str) {
-        const IEND: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82];
-        let mut png = Vec::new();
-        image::RgbaImage::new(4, 4).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        assert!(png.ends_with(&IEND));
-        let iend_at = png.len() - IEND.len();
-        let mut data = keyword.as_bytes().to_vec();
-        data.push(0);
-        data.extend_from_slice(text.as_bytes());
-        let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
-        chunk.extend_from_slice(b"tEXt");
-        chunk.extend_from_slice(&data);
-        chunk.extend_from_slice(&png_crc32(b"tEXt", &data).to_be_bytes());
-        png.splice(iend_at..iend_at, chunk);
-        std::fs::write(path, png).unwrap();
-    }
-
-    fn png_text(path: &std::path::Path, keyword: &str) -> Option<String> {
-        sharex_tools::metadata::read(path)
-            .unwrap()
-            .into_iter()
-            .find(|e| e.group == "PNG Text" && e.tag == keyword)
-            .map(|e| e.value)
-    }
-
-    fn has_png_chunk(path: &std::path::Path, kind: &[u8; 4]) -> bool {
-        let bytes = std::fs::read(path).unwrap();
-        let mut pos = 8;
-        while pos + 12 <= bytes.len() {
-            let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
-            if &bytes[pos + 4..pos + 8] == kind {
-                return true;
-            }
-            pos += 12 + len;
-        }
-        false
-    }
-
-    #[test]
-    fn stripping_a_png_removes_its_text_and_shows_no_error_box() {
-        let dir = temp_dir("png");
-        let file = dir.join("a.png");
-        save_png_with_text(&file, "Comment", "remove me");
-        assert!(image::open(&file).is_ok());
-        assert!(has_png_chunk(&file, b"tEXt"));
-        assert_eq!(png_text(&file, "Comment").as_deref(), Some("remove me"));
-
-        assert!(strip_failure(&file).is_none());
-
-        assert!(!has_png_chunk(&file, b"tEXt"));
-        assert_eq!(png_text(&file, "Comment"), None);
-        assert!(image::open(&file).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A WebP (stripped in place) with a VP8X header and an EXIF chunk of `exif_len` bytes.
-    fn save_webp_with_exif(path: &std::path::Path, exif_len: usize) {
-        fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-            out.extend_from_slice(kind);
-            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            out.extend_from_slice(data);
-            if data.len() % 2 == 1 {
-                out.push(0);
-            }
-        }
-        let mut body = b"WEBP".to_vec();
-        chunk(&mut body, b"VP8X", &[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        chunk(&mut body, b"EXIF", &vec![0xAB; exif_len]);
-        let mut riff = b"RIFF".to_vec();
-        riff.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        riff.extend_from_slice(&body);
-        std::fs::write(path, riff).unwrap();
-    }
-
-    fn has_riff_chunk(path: &std::path::Path, kind: &[u8; 4]) -> bool {
-        let bytes = std::fs::read(path).unwrap();
-        let mut pos = 12;
-        while pos + 8 <= bytes.len() {
-            let len = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
-            if &bytes[pos..pos + 4] == kind {
-                return true;
-            }
-            pos += 8 + len + (len & 1);
-        }
-        false
-    }
-
-    #[test]
-    fn a_second_strip_of_the_same_file_waits_for_the_first() {
-        let dir = temp_dir("lock");
-        let file = dir.join("a.webp");
-        std::fs::write(&file, b"x").unwrap();
-        let first = StripLock::acquire(&file);
-        let (tx, rx) = std::sync::mpsc::channel();
-        // The same file by another spelling still waits: the lock is by canonical path.
-        let other_spelling = dir.join(".").join("a.webp");
-        let waiter = std::thread::spawn(move || {
-            let _second = StripLock::acquire(&other_spelling);
-            tx.send(()).unwrap();
-        });
-        assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "the second strip started while the first held the file");
-        // Another file does not wait.
-        drop(StripLock::acquire(&dir.join("b.webp")));
-        drop(first);
-        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the second strip starts once the first is done");
-        waiter.join().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn two_strips_of_one_in_place_file_at_once_both_succeed() {
-        let dir = temp_dir("concurrent");
-        let file = dir.join("a.webp");
-        save_webp_with_exif(&file, 4 * 1024 * 1024);
-        assert!(has_riff_chunk(&file, b"EXIF"));
-
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
-        let strips: Vec<_> = (0..2)
-            .map(|_| {
-                let (file, barrier) = (file.clone(), barrier.clone());
-                std::thread::spawn(move || {
-                    barrier.wait();
-                    strip_failure(&file).map(|mb| mb.text)
-                })
-            })
-            .collect();
-        for strip in strips {
-            assert_eq!(strip.join().unwrap(), None, "neither strip shows an error box");
-        }
-        assert!(!has_riff_chunk(&file, b"EXIF"));
-        assert!(has_riff_chunk(&file, b"JUNK"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_failed_strip_is_the_error_box_titled_sharex_error() {
-        let dir = temp_dir("fail");
-        let missing = strip_failure(&dir.join("gone.png")).expect("a missing file is an error");
-        assert_eq!(missing.text, "The selected file could not be found.");
-        assert_eq!(missing.caption, "ShareX - Error");
-        assert_eq!(missing.icon, sharex_ui::message_box::Icon::Error);
-
-        let text = dir.join("a.txt");
-        std::fs::write(&text, "hello").unwrap();
-        let unsupported = strip_failure(&text).expect("a text file cannot be stripped");
-        assert!(unsupported.text.contains("not supported"), "{}", unsupported.text);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

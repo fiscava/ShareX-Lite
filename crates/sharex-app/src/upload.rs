@@ -1085,10 +1085,8 @@ fn finish(
                 sharex_core::shell::open_url(&target);
             }
         }
-        // `TaskHelpers.OpenQRCode(Info.Result.ToString())`: the QR code window with the URL.
-        if after.contains(AfterUploadTasks::ShowQRCode) {
-            crate::qr_code_window::show(crate::qr_code_window::Start::Text(url.clone()), cx);
-        }
+        // `AfterUploadTasks::ShowQRCode` is a no-op while tools are stripped.
+        let _ = after.contains(AfterUploadTasks::ShowQRCode);
     }
     let kind = crate::tasks::history_kind(item.data_kind);
     crate::tasks::add_to_history_with_tags(&item, kind, &host, &metadata, &route_tags, cx);

@@ -112,6 +112,16 @@ pub(crate) fn cursor_position() -> Option<(i32, i32)> {
     None
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn is_active_window_fullscreen() -> bool {
+    windows::is_active_window_fullscreen()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn is_active_window_fullscreen() -> bool {
+    false
+}
+
 /// The last lookup, served at once on Linux and macOS, where a lookup runs the desktop's tools.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) mod wallpaper_cache;

@@ -846,8 +846,7 @@ impl Pages {
         ]);
 
         // 3. Recording card
-        let highlighter_available =
-            crate::menus::job_offered(sharex_core::enums::HotkeyType::MouseHighlighter);
+        let highlighter_available = false;
         let recording_card_rows = recording_rows(highlighter_available)
             .into_iter()
             .map(|row| match row {
@@ -1328,8 +1327,6 @@ mod tests {
         assert!(recording_card_search_terms(true).contains(&mh_term));
         assert!(!recording_card_search_terms(false).contains(&mh_term));
 
-        let expected = matches!(std::env::consts::OS, "windows" | "linux");
-        assert_eq!(sharex_tools::mouse_highlighter::AVAILABLE, expected);
-        assert_eq!(crate::menus::job_offered(HotkeyType::MouseHighlighter), expected);
+        assert!(!crate::menus::job_offered(HotkeyType::MouseHighlighter));
     }
 }

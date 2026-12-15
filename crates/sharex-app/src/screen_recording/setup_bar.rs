@@ -5,7 +5,6 @@ use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::region_border::{BorderAccent, RegionOutlineWindow};
 use crate::actions_toolbar::{self, Rect};
-use crate::mouse_highlighter_settings::MouseHighlighterSettings;
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context,
@@ -860,7 +859,6 @@ pub struct ScreenRecorderBarWindow {
     /// (`ShowPanel` builds its content again).
     option_numbers: Vec<(OptionNumber, Entity<InputState>, NumberBox)>,
     option_subscriptions: Vec<Subscription>,
-    highlighter_view: Option<Entity<MouseHighlighterSettings>>,
     error_message: Option<String>,
     outline: Option<WindowHandle<RegionOutlineWindow>>,
     reply: Option<async_channel::Sender<SetupBarResult>>,
@@ -911,7 +909,7 @@ pub fn open(
         .unwrap_or((Rect::new(0, 0, 1920, 1080), 1.0));
     // Never wider than the screen it opens on (#1554); the inputs row shrinks to fit.
     let bar_width = fit_width(
-        estimated_bar_width(native, gif, show_labels, sharex_tools::mouse_highlighter::AVAILABLE, &TextMeter::new(cx)),
+        estimated_bar_width(native, gif, show_labels, false, &TextMeter::new(cx)),
         work.width,
         scale,
     );
@@ -998,7 +996,6 @@ pub fn open(
                         options_tab: OptionsTab::Recording,
                         option_numbers: Vec::new(),
                         option_subscriptions: Vec::new(),
-                        highlighter_view: None,
                         error_message: err_layer,
                         outline: None,
                         reply: Some(tx_layer),
@@ -1069,7 +1066,6 @@ pub fn open(
                 options_tab: OptionsTab::Recording,
                 option_numbers: Vec::new(),
                 option_subscriptions: Vec::new(),
-                highlighter_view: None,
                 error_message: initial_error,
                 outline: None,
                 reply: Some(tx),
@@ -1368,7 +1364,7 @@ impl ScreenRecorderBarWindow {
     }
 
     fn toggle_panel(&mut self, panel: ActivePanel, window: &mut Window, cx: &mut Context<Self>) {
-        if panel == ActivePanel::Highlighter && !sharex_tools::mouse_highlighter::AVAILABLE {
+        if panel == ActivePanel::Highlighter {
             return;
         }
         if self.active_panel == Some(panel) {
@@ -1381,23 +1377,6 @@ impl ScreenRecorderBarWindow {
         // volume slider) may have had the focus, and the bar takes it back, so Escape still reaches it.
         window.focus(&self.focus, cx);
         self.make_option_numbers(window, cx);
-        if panel == ActivePanel::Highlighter && self.highlighter_view.is_none() {
-            let draft_get = self.draft.clone();
-            let draft_set = self.draft.clone();
-            let view = cx.new(|cx| {
-                MouseHighlighterSettings::new(
-                    Rc::new(move |_| draft_get.borrow().mouse_highlighter.clone()),
-                    Rc::new(move |opts, _| {
-                        draft_set.borrow_mut().mouse_highlighter = opts;
-                    }),
-                    Rc::new(|_| true),
-                    false,
-                    window,
-                    cx,
-                )
-            });
-            self.highlighter_view = Some(view);
-        }
         self.resize_for_panel(window, cx);
         cx.notify();
     }
@@ -1553,7 +1532,7 @@ impl ScreenRecorderBarWindow {
             self.native,
             self.gif,
             show_labels,
-            sharex_tools::mouse_highlighter::AVAILABLE,
+            false,
             &meter,
         )
         .max(match self.active_panel {
@@ -2482,7 +2461,7 @@ impl Render for ScreenRecorderBarWindow {
             .track_scroll(&inputs_scroll)
             // `VerticalScrollBarVisibility = Disabled`: the wheel doesn't scroll the row up and down.
             .restrict_scroll_to_axis();
-        for item in setup_bar_inputs(self.sources.len(), sharex_tools::mouse_highlighter::AVAILABLE) {
+        for item in setup_bar_inputs(self.sources.len(), false) {
             match item {
                 SetupBarInput::Source(idx) => {
                     let Some(source) = self.sources.get(idx) else {
@@ -2736,10 +2715,7 @@ impl Render for ScreenRecorderBarWindow {
                     let index = self.sources.iter().position(|s| Some(s.kind) == kind).unwrap_or(usize::MAX);
                     self.render_source_panel(index, &p, window, cx)
                 }
-                ActivePanel::Highlighter => match &self.highlighter_view {
-                    Some(view) => view.clone().into_any_element(),
-                    None => div().into_any_element(),
-                },
+                ActivePanel::Highlighter => div().into_any_element(),
                 ActivePanel::Options => self.render_options_panel(&p, cx).into_any_element(),
             };
             // A source panel's content scrolls past `PanelScroll.MaxHeight`, from the screen's work area, as its height

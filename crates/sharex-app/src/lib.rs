@@ -2,12 +2,7 @@
 //! tasks.
 
 pub mod about_window;
-pub mod analyze_image_options;
-pub mod analyze_image_window;
-pub mod animated_gif_maker_window;
-pub mod animated_gif_trimmer_window;
 pub mod before_upload_window;
-pub mod borderless_window_window;
 pub mod after_capture_window;
 pub mod after_upload_window;
 pub mod actions_toolbar;
@@ -34,44 +29,25 @@ mod destination_s3_view;
 mod destination_settings_form_view;
 pub mod display_diagnostics;
 pub mod display_diagnostics_window;
-pub mod directory_indexer_window;
 pub mod drag_drop_upload;
 pub mod error_window;
 pub mod ffmpeg_options_window;
 pub mod file_exist_window;
-pub mod clipboard_viewer_window;
-pub mod color_picker_window;
-pub mod hash_checker_window;
 pub mod hotkey_settings;
 pub mod hotkey_snippets;
 pub mod hotkeys;
-pub mod icon_converter_window;
 pub mod icon_pack_prompt;
 mod idle_trim;
-pub mod image_combiner_window;
 pub mod auto_capture_window;
-pub mod comparison_slider;
-pub mod image_comparer_window;
-pub mod image_converter_window;
 pub mod image_preview;
-pub mod image_resizer_window;
-pub mod image_splitter_window;
-pub mod image_thumbnailer_window;
-pub mod image_watermark_window;
 pub mod image_viewer;
-pub mod inspect_window;
 pub mod integration;
 pub mod jobs;
 pub mod main_window;
 pub mod menus;
 pub mod message_box;
-pub mod metadata_window;
 pub mod migration_report;
-pub mod monitor_test_window;
-pub mod mouse_highlighter;
-pub mod mouse_highlighter_settings;
 pub mod notification;
-pub mod network_monitor_window;
 pub mod oauth_listener_window;
 pub mod pin_to_screen;
 pub mod recent_tasks;
@@ -81,12 +57,9 @@ pub mod pin_to_screen_options;
 pub mod picker_types;
 pub(crate) mod platform;
 pub(crate) mod progress_ui;
-pub mod qr_code_window;
 pub mod quick_task_menu;
 pub mod quick_task_menu_editor;
 pub mod response_window;
-pub mod ruler;
-pub mod screen_color_picker;
 pub mod screen_recording;
 pub mod scrolling_capture_window;
 pub mod start_screen;
@@ -110,9 +83,6 @@ pub mod upload_confirmation_window;
 pub mod upload_dialogs;
 pub mod upload_info;
 pub mod upload_jobs;
-pub mod video_converter_window;
-pub mod video_thumbnailer_window;
-pub mod trimmer_timeline;
 pub mod watch_folders;
 pub(crate) mod window_drag;
 pub mod tray;
@@ -789,7 +759,7 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     state::watch_save_failures(cx);
     apply_theme(cx);
     theme::watch_system(cx);
-    init_screen_color_picker(cx);
+    cx.set_global(sharex_ui::color_picker::RecentColors::default());
     apply_language(cx);
     notification::init(cx);
     // ShareX keeps running in the tray when its windows close; `exit` quits.
@@ -871,9 +841,6 @@ fn start(options: StartOptions, silent: bool, cx: &mut App) {
     // The first start offers once to move the C# app's startup entry, Send To, Explorer menus and browser host here
     // (#1764), after the main window opened so the question shows over it.
     cx.defer(csharp_takeover::offer_once);
-    // `MouseHighlighterManager.ActivateOnStartup` with the default task settings' options.
-    let highlighter = AppState::get(cx).config.default_task_settings.tools().mouse_highlighter_options;
-    mouse_highlighter::activate_on_startup(&highlighter, cx);
     // `UpdateWatchFolders`.
     watch_folders::start(cx);
     use_command_line_args(&options, cx);
@@ -958,7 +925,6 @@ pub fn take_restart_request() -> Option<bool> {
 
 pub fn exit(cx: &mut App) {
     hotkeys::shutdown(cx);
-    mouse_highlighter::stop(cx);
     // The app stops, which runs [`close_sequence`]; `main` writes "ShareX closed." after it.
     cx.quit();
 }
@@ -1044,16 +1010,6 @@ pub(crate) fn language_code(language: sharex_core::SupportedLanguage) -> String 
         Vietnamese => "vi-VN",
     }
     .to_string()
-}
-
-/// Starts the color pickers with an empty recent-colors list (`EditorRecentColors.Colors = new()`) and lets their
-/// screen color picker button pick from the frozen screen. Saved recent colors are bound in [`bind_recent_colors`]
-/// once the start screen has closed (`ApplicationSettingsRuntime.InitializeAsync`), so start-screen picks stay
-/// temporary while the start screen is open.
-fn init_screen_color_picker(cx: &mut App) {
-    use sharex_ui::color_picker::{RecentColors, ScreenColorPickerHook};
-    cx.set_global(RecentColors::default());
-    cx.set_global(ScreenColorPickerHook(std::rc::Rc::new(|done, cx| crate::screen_color_picker::pick_for_color_picker(cx, done))));
 }
 
 /// Shares `ApplicationConfig.RecentColors` with the color pickers (`ApplicationSettingsRuntime.InitializeAsync`),

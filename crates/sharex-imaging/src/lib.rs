@@ -3,6 +3,7 @@
 pub mod color;
 pub mod color_convert;
 pub mod effects;
+pub mod image_converter;
 pub mod preview;
 
 pub use preview::resize_mitchell as resize_preview;

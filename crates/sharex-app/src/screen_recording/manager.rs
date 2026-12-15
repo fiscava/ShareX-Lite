@@ -560,7 +560,6 @@ fn wait_forwarding_events(
 #[derive(Default)]
 struct ScreenRecordGlobal {
     phase: ActivePhase,
-    highlighter_started_by_recording: bool,
 }
 
 #[derive(Default)]
@@ -1059,17 +1058,6 @@ fn launch_recording_window_and_runner(
             cmd_tx,
         };
 
-        // `MouseHighlighterManager.BeginRecordingAsync` with the task's options while it records: the user's own
-        // highlighting, on or off, is left as it is for after the recording. Platforms without a highlighter backend
-        // hide the option (D164, #1535) and ignore a saved `true` from a migrated config.
-        if should_start_recording_highlighter(
-            capture.screen_record_mouse_highlighter,
-            sharex_tools::mouse_highlighter::AVAILABLE,
-        ) {
-            crate::mouse_highlighter::begin_recording(&task.tools().mouse_highlighter_options, cx);
-            cx.default_global::<ScreenRecordGlobal>().highlighter_started_by_recording = true;
-        }
-
         let (ev_tx, ev_rx) = async_channel::unbounded::<RunnerEvent>();
         let ffmpeg_opts = capture.ffmpeg_options.clone();
         let two_pass = capture.screen_record_two_pass_encoding;
@@ -1108,9 +1096,6 @@ fn launch_recording_window_and_runner(
             while let Ok(ev) = ev_rx.recv().await {
                 let done = cx.update(|cx| match ev {
                     RunnerEvent::State(state) => {
-                        if state == ScreenRecordState::Encoding {
-                            stop_recording_highlighter(cx);
-                        }
                         let _ = record_window
                             .update(cx, |view, win, cx| view.apply_state_change(state, win, cx));
                         false
@@ -1129,7 +1114,6 @@ fn launch_recording_window_and_runner(
                         false
                     }
                     RunnerEvent::Finished(outcome) => {
-                        stop_recording_highlighter(cx);
                         let _ = record_window.update(cx, |view, win, _| {
                             view.remove_tray();
                             win.remove_window();
@@ -1164,20 +1148,6 @@ fn launch_recording_window_and_runner(
         })
         .detach();
     });
-}
-
-fn should_start_recording_highlighter(
-    enabled_in_settings: bool,
-    highlighter_available: bool,
-) -> bool {
-    enabled_in_settings && highlighter_available
-}
-
-fn stop_recording_highlighter(cx: &mut App) {
-    let global = cx.default_global::<ScreenRecordGlobal>();
-    if std::mem::take(&mut global.highlighter_started_by_recording) {
-        crate::mouse_highlighter::end_recording(cx);
-    }
 }
 
 /// Hands a completed video/GIF file to QuickTaskMenu / AfterCaptureWindow (file-only mode) and
@@ -2283,11 +2253,4 @@ mod tests {
         assert!(!personal.exists());
     }
 
-    #[test]
-    fn recording_highlighter_starts_only_when_enabled_and_backend_available() {
-        assert!(should_start_recording_highlighter(true, true));
-        assert!(!should_start_recording_highlighter(true, false));
-        assert!(!should_start_recording_highlighter(false, true));
-        assert!(!should_start_recording_highlighter(false, false));
-    }
 }

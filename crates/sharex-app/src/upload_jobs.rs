@@ -66,7 +66,7 @@ pub fn upload_file(path: PathBuf, task: TaskSettings, cx: &mut App) {
     // Decoded off the UI thread; a file that doesn't decode is uploaded as a file.
     if task.advanced().process_images_during_file_upload && find_data_type(&path, &task) == DataKind::Image {
         let source = path.clone();
-        let decoding = sharex_ui::large_stack::spawn_opt("file-upload-decode", move || sharex_tools::image_converter::load_image(&source));
+        let decoding = sharex_ui::large_stack::spawn_opt("file-upload-decode", move || sharex_imaging::image_converter::load_image(&source));
         cx.spawn(async move |cx| {
             let image = decoding.await;
             cx.update(|cx| match image {
@@ -410,10 +410,7 @@ pub fn process_text_upload(text: String, task: TaskSettings, cx: &mut App) {
         share_url(url.to_string(), task, cx);
         return;
     }
-    if upload.clipboard_upload_auto_index_folder && text.len() <= 260 && Path::new(&text).is_dir() {
-        crate::directory_indexer_window::index_folder(PathBuf::from(text), task, cx);
-        return;
-    }
+    let _ = upload.clipboard_upload_auto_index_folder;
     upload_text(text, task, true, cx);
 }
 

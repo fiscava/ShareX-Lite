@@ -1,7 +1,6 @@
 //! The main window (`MainWindow.axaml`): a 38px title bar with the theme, always on top and caption buttons, the
 //! navigation panel on the left, and the tasks (or the hotkey panel when there are none) on the right.
 
-mod combine;
 mod drop;
 mod preview;
 mod selection;
@@ -90,8 +89,6 @@ pub struct MainWindow {
     dragged_files: Option<ExternalPaths>,
     /// What the window's own drop target has over the window (`drop`), until it leaves or drops.
     dropping: Option<sharex_ui::drop_target::DropKind>,
-    /// The thumbnail that shows the combine drop zones during the window's own file drag.
-    combine: combine::CombineDrag,
     topmost: bool,
     /// The window's `MinHeight`: the height that fits the navigation when it was last set ([`fitting_height`]).
     min_height: f32,
@@ -401,7 +398,6 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
                 window_focus: cx.focus_handle(),
                 dragged_files: None,
                 dropping: None,
-                combine: Default::default(),
                 topmost: false,
                 min_height: height,
                 placement: sharex_ui::window_place::TrackedPlacement::opening(false),
@@ -1254,11 +1250,6 @@ impl Render for MainWindow {
             // files (X11 sends one for a link) shows nothing, as `UpdateDropOverlay` does, and so does any drag while the
             // window shows a prompt, which ShareX's modal dialogs block.
             .on_drag_move::<ExternalPaths>(cx.listener(|v, e: &DragMoveEvent<ExternalPaths>, window, cx| {
-                // On macOS, X11 and Wayland the window's own drag of a task's file comes back as a GPUI file drag: the
-                // combine drop zones (on Windows the drop target reports it, `DropEvent::OwnOver`).
-                if cfg!(any(target_os = "linux", target_os = "freebsd", target_os = "macos")) && selection::own_file_drag(window) {
-                    v.own_drag_over(e.event.position, cx);
-                }
                 let paths = e.drag(cx);
                 let files = (!paths.paths().is_empty() && !window.has_active_prompt() && !selection::own_file_drag(window)).then_some(paths);
                 if v.dragged_files.as_ref() == files {
@@ -1280,14 +1271,11 @@ impl Render for MainWindow {
                 if v.dragged_files.take().is_some() {
                     cx.notify();
                 }
-                v.clear_combine(cx);
             }))
             .on_drop(cx.listener(|v, paths: &ExternalPaths, window, cx| {
                 v.dragged_files = None;
                 if !window.has_active_prompt() && !selection::own_file_drag(window) {
                     upload_dropped(paths, cx);
-                } else if cfg!(any(target_os = "linux", target_os = "freebsd", target_os = "macos")) && selection::own_file_drag(window) {
-                    v.own_drag_drop(window.mouse_position(), cx);
                 }
                 cx.notify();
             }))

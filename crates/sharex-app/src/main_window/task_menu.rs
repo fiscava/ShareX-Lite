@@ -152,8 +152,6 @@ pub(super) enum Command {
     Upload,
     Download,
     EditImage,
-    ResizeImage,
-    TrimGif,
     BeautifyImage,
     PinToScreen,
     DeleteItem,
@@ -163,12 +161,8 @@ pub(super) enum Command {
     Shorten(&'static str),
     /// Shares the URL with this `URLSharingServices`.
     Share(&'static str),
-    AnalyzeImage,
     GoogleLens,
     BingVisualSearch,
-    QrCode,
-    /// `UploadInfoManager.CombineImages(orientation)`: combines the selected images with this orientation.
-    CombineImages(sharex_core::settings::ImageCombinerOrientation),
     ShowResponse,
     ClearTasks,
     SwitchView,
@@ -198,8 +192,6 @@ pub(super) enum Submenu {
     RunAction,
     ShortenUrl,
     ShareUrl,
-    /// Combine images horizontally or vertically (`BuildCombineImagesMenu`).
-    CombineImages,
 }
 
 impl Submenu {
@@ -295,7 +287,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     let working = all.iter().any(|x| x.working);
     let idle = !working;
     let uploads = !input.disable_upload;
-    let any_image = all.iter().any(|x| x.image_file);
     let mut v = Vec::new();
     let mut add = |show: bool, node: Node| {
         if show {
@@ -309,8 +300,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(uploads && idle && s.file_exists, keyed(Command::Upload, tr(m::MainWindow_UploadSelectedFile), i::FILE_UPLOAD, "Ctrl+U"));
     add(idle && s.file_url, keyed(Command::Download, tr(m::MainWindow_DownloadSelectedUrl), i::DOWNLOAD, "Ctrl+D"));
     add(idle && s.image_file, keyed(Command::EditImage, tr(m::MainWindow_EditImage), i::IMAGE_EDITOR, "Ctrl+E"));
-    add(idle && any_image, item(Command::ResizeImage, tr(m::MainWindow_ResizeImage), i::RESIZE));
-    add(idle && s.gif_file, item(Command::TrimGif, tr(m::MainWindow_TrimAnimatedGif), i::SCISSORS));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
     add(idle && s.image_file, keyed(Command::PinToScreen, tr(m::MainWindow_PinToScreen), i::PIN, "Ctrl+P"));
     add(
@@ -322,11 +311,8 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(all.len() == 1 && idle && input.remote_delete, item(Command::DeleteRemotely, tr(m::MainWindow_DeleteItemRemotely), i::CLOUD_OFF));
     add(uploads && idle && s.url, menu(Submenu::ShortenUrl, tr(m::MainWindow_ShortenSelectedUrl), i::SHORT_LINK, shortener_menu()));
     add(uploads && idle && s.url, menu(Submenu::ShareUrl, tr(m::MainWindow_ShareSelectedUrl), i::SHARE, sharing_menu()));
-    add(idle && s.image_file, item(Command::AnalyzeImage, tr(m::MainWindow_AnalyzeImage), i::ROBOT));
     add(idle && s.url, item(Command::GoogleLens, tr(m::MainWindow_SearchWithGoogleLens), i::SEARCH));
     add(idle && s.url, item(Command::BingVisualSearch, tr(m::MainWindow_SearchWithBingVisualSearch), i::INSPECT_WINDOW));
-    add(idle && s.url, item(Command::QrCode, tr(m::MainWindow_ShowQRCode), i::QR_CODE));
-    add(idle && all.iter().filter(|x| x.image_file).count() > 1, menu(Submenu::CombineImages, tr(m::MainWindow_CombineImagesDialog), i::COMBINE, combine_images_menu()));
     add(idle && s.response, item(Command::ShowResponse, tr(m::MainWindow_ShowResponse), i::FILE_TEXT));
     v.push(Node::Separator);
     v.extend(view_entries(input.list_view, input.task_count));
@@ -406,15 +392,6 @@ fn copy_menu(s: Status, all: &[Status], formats: &[String]) -> Vec<Node> {
 /// `BuildUrlShortenerMenu`: every `UrlShortenerType`.
 fn shortener_menu() -> Vec<Node> {
     URL_SHORTENERS.names().map(|n| item(Command::Shorten(n), URL_SHORTENERS.describe(n), i::SHORT_LINK)).collect()
-}
-
-/// `BuildCombineImagesMenu`: Horizontally and Vertically.
-fn combine_images_menu() -> Vec<Node> {
-    use sharex_core::settings::ImageCombinerOrientation as O;
-    vec![
-        item(Command::CombineImages(O::Horizontal), tr(m::MainWindow_Horizontally), i::COLUMNS),
-        item(Command::CombineImages(O::Vertical), tr(m::MainWindow_Vertically), i::ROWS),
-    ]
 }
 
 /// `BuildUrlSharingMenu`: every `URLSharingServices`.
@@ -901,19 +878,6 @@ impl MainWindow {
                     crate::jobs::annotate_image_from_file(&file(t), cx);
                 }
             }
-            Command::ResizeImage => {
-                let files: Vec<PathBuf> = tasks.iter().zip(&statuses).filter(|(_, s)| s.image_file).map(|(t, _)| file(t)).collect();
-                if !files.is_empty() {
-                    crate::image_resizer_window::show(files, cx);
-                }
-            }
-            Command::CombineImages(orientation) => {
-                let files: Vec<PathBuf> = tasks.iter().zip(&statuses).filter(|(_, s)| s.image_file).map(|(t, _)| file(t)).collect();
-                if files.len() > 1 {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::image_combiner_window::combine_files(files, orientation, task, cx);
-                }
-            }
             Command::BeautifyImage => {
                 // `UploadInfoManager.BeautifyImage`: `OpenImageBeautifier(filePath)` with the default task settings.
                 if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
@@ -976,26 +940,6 @@ impl MainWindow {
                 // `UploadInfoManager.ShowErrors`: the first selected task's errors.
                 if let Some(t) = tasks.first() {
                     crate::error_window::show_task_errors(t, cx);
-                }
-            }
-            // `UploadInfoManager.AnalyzeImage`: the first selected task's image file.
-            Command::AnalyzeImage => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::analyze_image_window::show(Some(file(t)), &task, cx);
-                }
-            }
-            // `UploadInfoManager.ShowQRCode`: `OpenQRCode` with the first selected task's URL.
-            Command::QrCode => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.url) {
-                    crate::qr_code_window::show(crate::qr_code_window::Start::Text(t.url.clone().unwrap_or_default()), cx);
-                }
-            }
-            // `UploadInfoManager.TrimAnimatedGif`: `OpenAnimatedGifTrimmer` with the first selected task's GIF.
-            Command::TrimGif => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.gif_file) {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::animated_gif_trimmer_window::show(Some(file(t)), task, cx);
                 }
             }
             Command::DeleteRemotely => {
@@ -1347,8 +1291,8 @@ mod tests {
         assert_eq!(
             shape(&nodes),
             [
-                "Open>", "Copy>", "Upload", "Download", "EditImage", "PhotoEditor", "ResizeImage", "BeautifyImage", "ImageEffects", "PinToScreen", "DeleteItem",
-                "DeleteFile", "ShortenUrl>", "ShareUrl>", "AnalyzeImage", "GoogleLens", "BingVisualSearch", "QrCode", "Ocr", "ShowResponse", "-", "ClearTasks", "SwitchView",
+                "Open>", "Copy>", "Upload", "Download", "EditImage", "BeautifyImage", "PinToScreen", "DeleteItem",
+                "DeleteFile", "ShortenUrl>", "ShareUrl>", "GoogleLens", "BingVisualSearch", "ShowResponse", "-", "ClearTasks", "SwitchView",
             ]
         );
         assert_eq!(gesture(&nodes, Command::Upload), Some("Ctrl+U"));
@@ -1396,9 +1340,8 @@ mod tests {
         let nodes = task_menu(&input(&[url, image, image]));
         assert_eq!(
             shape(&nodes),
-            ["Open>", "Copy>", "Download", "PhotoEditor", "ResizeImage", "DeleteItem", "ShortenUrl>", "ShareUrl>", "GoogleLens", "BingVisualSearch", "QrCode", "CombineImages>", "-", "ClearTasks", "SwitchView"]
+            ["Open>", "Copy>", "Download", "DeleteItem", "ShortenUrl>", "ShareUrl>", "GoogleLens", "BingVisualSearch", "-", "ClearTasks", "SwitchView"]
         );
-        assert_eq!(shape(&children(&nodes, Submenu::CombineImages)), ["CombineImages(Horizontal)", "CombineImages(Vertical)"]);
         let copy = children(&nodes, Submenu::Copy);
         assert!(shape(&copy).contains(&"Copy(HtmlLinkedImage)".to_string()));
         assert!(!shape(&copy).contains(&"Copy(File)".to_string()));

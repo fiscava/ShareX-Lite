@@ -755,8 +755,6 @@ pub fn run_detected(options: StartOptions, startup: sharex_core::paths::Personal
     sharex_ui::native::connect_x11_early();
     // X11: GPUI's scale, for the windows that place themselves from the monitors' rects (#1490).
     let gpui_x11_scale = sharex_region::overlay::remember_gpui_scale(cx);
-    // The Image Editor's effects draw their text through the Photo editor's glyph pipeline, as SkiaSharp draws it.
-    sharex_photo_editor::effect_text::install();
     let paths = startup.paths;
     if let Some(file) = paths.log_file() {
         let result = sharex_core::debug_log::get().set_file(&file);

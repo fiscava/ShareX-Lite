@@ -438,9 +438,6 @@ name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "as-raw-xcb-connection"
@@ -4826,7 +4823,6 @@ dependencies = [
  "arrayvec",
  "euclid",
  "polycool",
- "serde",
  "smallvec",
 ]
 
@@ -4980,19 +4976,6 @@ name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
-
-[[package]]
-name = "linesweeper"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a25df1b0c5432893f41bba817150e323703ee5f6d974f3a6808ac7fd7f046d18"
-dependencies = [
- "arrayvec",
- "kurbo 0.13.1",
- "polycool",
- "rustc-hash 2.1.4",
- "smallvec",
-]
 
 [[package]]
 name = "link-section"
@@ -8177,7 +8160,6 @@ dependencies = [
  "sharex-icons",
  "sharex-imaging",
  "sharex-l10n",
- "sharex-photo-editor",
  "sharex-record",
  "sharex-region",
  "sharex-render",
@@ -8330,30 +8312,6 @@ name = "sharex-l10n"
 version = "0.2.1"
 dependencies = [
  "serde-saphyr",
-]
-
-[[package]]
-name = "sharex-photo-editor"
-version = "0.2.1"
-dependencies = [
- "cosmic-text",
- "freetype-sys",
- "image",
- "kurbo 0.13.1",
- "linesweeper",
- "png 0.18.1",
- "sharex-imaging",
- "sharex-l10n",
- "sharex-render",
- "sharex-tools",
- "tiff",
- "tiny-skia 0.11.4",
- "ttf-parser",
- "windows 0.101.0",
- "windows-core 0.101.0",
- "windows-numerics 0.101.0",
- "yeslogic-fontconfig-sys",
- "zip",
 ]
 
 [[package]]
@@ -8649,9 +8607,6 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "smol"

@@ -35,7 +35,6 @@ sharex-uploaders = { path = "crates/sharex-uploaders" }
 sharex-session = { path = "crates/sharex-session" }
 sharex-record = { path = "crates/sharex-record" }
 sharex-tools = { path = "crates/sharex-tools" }
-sharex-photo-editor = { path = "crates/sharex-photo-editor" }
 
 # Imaging.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico", "tiff"] }
@@ -46,9 +45,6 @@ webp = { version = "0.3.1", default-features = false }
 rxing = { version = "0.9.4", default-features = false, features = ["encoders", "decoders", "full_barcode_format_support", "multi_barcode_readers", "encoding_rs"] }
 resvg = "0.45"
 xcap = "0.9"
-# Boolean operations on Bézier paths (the Photo editor's path combine), and the path type its API takes and returns.
-linesweeper = "0.5"
-kurbo = "0.13"
 
 # General.
 # A thread pool started once, for the renderer's passes over bands of rows (already built for GPUI, same version).
@@ -129,9 +125,6 @@ opt-level = 2
 [profile.dev.package.sharex-render]
 opt-level = 2
 
-[profile.dev.package.sharex-photo-editor]
-opt-level = 2
-
 # Full debug info for stepping through code in a debugger: cargo run --profile debug-full
 [profile.debug-full]
 inherits = "dev"
@@ -154,9 +147,6 @@ opt-level = 0
 opt-level = 0
 
 [profile.ci.package.sharex-render]
-opt-level = 0
-
-[profile.ci.package.sharex-photo-editor]
 opt-level = 0
 
 # Fast optimized build without cross-crate LTO, for day-to-day local deploys (AGENTS.md rule 11) and perf testing.

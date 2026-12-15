@@ -138,8 +138,29 @@ register_global_shortcut("ctrl+print", move || start_region_capture());
 
 `register_global_shortcut` returns `Answer<bool>` (whether the shortcut was taken). The keystroke is a
 string like `"ctrl+shift+s"`. `popup_menu(items)` shows a menu at the pointer, `set_application_menu(items)`
-sets the application menu. The annotation editor draws through `canvas(painter)`, which is the surface the
-`sharex-annotate` and `sharex-render` output would feed.
+sets the application menu.
+
+`canvas(painter)` takes a `Painter` (HTML Canvas 2D operations recorded as a `Drawing`, or a closure that returns
+one and re-runs when the signals it reads change) and every native backend draws it (`nsh-platform-linux`,
+`nsh-platform-macos`, `nsh-platform-windows`). `GpuView` needs `nsh-gpu` (wgpu), which ShareX-Lite does not link, so
+the editor does not use it. `Painter::draw_image` takes a URI, not an RGBA buffer, so a canvas cannot show a pixel
+buffer the app just rendered; pixels go through `image(ImageSrc::rgba(..))`.
+
+The annotation editor (`crates/sharex-nsh/src/editor.rs`) is two stacked layers in one fixed-aspect box:
+
+1. **Base layer**, an `image(ImageSrc::rgba(..))` of the capture with every committed annotation baked in by
+   `sharex-render`. It is rebuilt and uploaded only when the committed document changes (press on an existing shape,
+   release, undo/redo, delete, clear, crop, text commit, option change on the selection), never per pointer move.
+   Its binding reads only `editor_tick`, which is bumped only on a re-bake.
+2. **Overlay**, a `canvas(painter)` with `pointer_events(None)` above it, drawn in image pixels scaled to the box. It
+   draws the shape being drawn, moved or resized, the selection outline and the crop rectangle. A pointer move only
+   bumps a local `overlay_tick`; no image is rebuilt, copied or uploaded.
+
+Live shapes drawn as vectors: rectangle (rounded, dashed, filled), ellipse, line, arrow, freehand, highlight and
+step. Kinds that need pixels (blur, pixelate, magnify, spotlight, smart eraser) or font layout (text, speech balloon,
+image, emoji) show a tinted dashed outline of their bounds while the gesture is in progress; the renderer bakes them
+into the base layer on release. Copy and Done & Save flatten the whole document once through `sharex-render`, so the
+exported pixels are the renderer's.
 
 ## 10. The platform backends and what they cost
 

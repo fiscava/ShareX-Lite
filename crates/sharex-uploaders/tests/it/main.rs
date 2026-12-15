@@ -1,39 +1,12 @@
-//! One integration test binary. Each former top-level `tests/<name>.rs` runs as a module of this
-//! binary, so the crate links a single test executable instead of one per file. Fixtures stay in
-//! `tests/fixtures/`, reached from here as `../fixtures`.
+//! One integration test binary for ShareX-Lite uploaders (Amazon S3 and img.fish).
 
-mod azure;
-mod b2;
-mod box_refresh_race;
-mod byte_roundtrip;
-mod cloud_uploaders;
 mod config_roundtrip;
-mod csharp_22_5_roundtrip;
-mod custom_functions_dotnet;
-mod custom_upload;
-mod dropbox;
-mod email;
 mod extension_corpus;
-mod file_hosts;
-mod ftp;
-mod gist;
-mod google_uploaders;
 mod history_route_snapshot;
-mod imgur;
-mod instance_oauth;
+mod imgfish;
 mod instances;
-mod legacy_fields;
-mod migration_fixtures;
-mod oauth;
-mod oauth_null_roundtrip;
-mod oauth_signin;
-mod protected;
 mod proxy;
-mod request_replay;
 mod routes;
 mod s3;
 mod secret_isolation;
-mod sftp;
-mod shorteners;
 mod support;
-mod text_hosts;

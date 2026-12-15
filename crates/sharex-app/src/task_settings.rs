@@ -2805,9 +2805,10 @@ mod tests {
         assert!(services.windows(2).all(|w| w[0].service_name() <= w[1].service_name()));
         assert!(!services.iter().any(|s| s.identifier() == "FileUploader"));
 
-        let idx = uploader_service_index(&services, "imgur").expect("Imgur should exist");
-        assert_eq!(services[idx].identifier(), "Imgur");
+        let idx = uploader_service_index(&services, "imgfish").expect("ImgFish should exist");
+        assert_eq!(services[idx].identifier(), "ImgFish");
         assert_eq!(uploader_service_index(&services, "AMAZONS3").map(|i| services[i].identifier()), Some("AmazonS3"));
+        assert_eq!(uploader_service_index(&services, "Imgur"), None);
         assert_eq!(uploader_service_index(&services, "NonExistentService"), None);
     }
 

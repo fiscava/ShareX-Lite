@@ -15,14 +15,65 @@
 //! Once Basic has worked with a proxy, later requests to it send Basic with the request, as ShareX did before it
 //! answered 407s (D190), saving a round trip.
 
-use crate::email::MaybeTls;
 use crate::proxy_auth::{self, Scheme};
 use base64::Engine;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+enum MaybeTls {
+    Plain(TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+}
+
+impl MaybeTls {
+    fn socket(&self) -> &TcpStream {
+        match self {
+            Self::Plain(s) => s,
+            Self::Tls(s) => s.get_ref(),
+        }
+    }
+}
+
+impl Read for MaybeTls {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.read(buf),
+            Self::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for MaybeTls {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.write(buf),
+            Self::Tls(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(s) => s.flush(),
+            Self::Tls(s) => s.flush(),
+        }
+    }
+}
+
+fn certificate_problem(lower: &str) -> Option<&'static str> {
+    const PROBLEMS: &[(&[&str], &str)] = &[
+        (&["causedasendentity"], "it is a certificate authority's own certificate, as a self-signed certificate often is"),
+        (&["unknownissuer"], "it is not signed by a trusted authority (it may be self-signed)"),
+        (&["notvalidforname", "not valid for name"], "it was issued for another host name"),
+        (&["notvalidyet", "not valid yet"], "it is not valid yet"),
+        (&["expired"], "it has expired"),
+        (&["revoked"], "it has been revoked"),
+        (&["badsignature"], "its signature is not valid"),
+    ];
+    PROBLEMS.iter().find(|(needles, _)| needles.iter().any(|n| lower.contains(n))).map(|(_, reason)| *reason)
+}
 
 /// The proxy behind a relay: where it is, whether it is reached over TLS, and what to sign in with.
 pub(crate) struct Upstream {
@@ -212,11 +263,10 @@ fn connect(shared: &Shared) -> Result<MaybeTls, String> {
     Ok(MaybeTls::Tls(Box::new(rustls::StreamOwned::new(connection, remote))))
 }
 
-/// A TLS failure with the https proxy in words, a refused certificate with the reason
-/// ([`crate::ftp_client::certificate_problem`]).
+/// A TLS failure with the https proxy in words, a refused certificate with the reason.
 fn proxy_tls_message(detail: &str) -> String {
     let lower = detail.to_ascii_lowercase();
-    match crate::ftp_client::certificate_problem(&lower) {
+    match certificate_problem(&lower) {
         Some(reason) if lower.contains("cert") => format!("The https proxy's certificate was refused because {reason}."),
         _ => format!("The TLS connection to the https proxy could not be established: {detail}"),
     }

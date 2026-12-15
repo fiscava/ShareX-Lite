@@ -3,10 +3,10 @@
 
 use serde_json::json;
 use sharex_uploaders::config::{AmazonS3Settings, UploadersConfig};
-use sharex_uploaders::custom::InstancePickerPrompt;
 use sharex_uploaders::instances::{FileTypeRef, PremadeFileType};
-use sharex_uploaders::oauth::secrets::MemorySecretStore;
+use sharex_uploaders::interaction::InstancePickerPrompt;
 use sharex_uploaders::routes::{FileTypeRouteTable, RouteSource, RoutedUpload, upload_routed_for_task_with_secrets};
+use sharex_uploaders::secrets::MemorySecretStore;
 use sharex_uploaders::{DataKind, Destinations, Interaction, Job, NoInteraction};
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
@@ -14,7 +14,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 fn dests() -> Destinations {
-    Destinations { image: "Imgur".into(), image_file: "Dropbox".into(), text: "Hastebin".into(), text_file: "Dropbox".into(), file: "Dropbox".into(), url_shortener: "Isgd".into() }
+    Destinations {
+        image: "FileUploader".into(),
+        image_file: "ImgFish".into(),
+        text: "FileUploader".into(),
+        text_file: "ImgFish".into(),
+        file: "ImgFish".into(),
+        url_shortener: String::new(),
+    }
 }
 
 /// A one-shot S3-style mock server; returns its endpoint, the first request received and the listener.

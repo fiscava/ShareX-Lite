@@ -17,7 +17,7 @@
 use sharex_core::AppPaths;
 use sharex_core::settings::{self, ApplicationConfig, HotkeysConfig};
 use sharex_uploaders::instances;
-use sharex_uploaders::oauth::secrets::{PlatformSecretStore, SecretStore};
+use sharex_uploaders::secrets::{PlatformSecretStore, SecretStore};
 use sharex_uploaders::routes::{self, RouteOutcome, RouteStore, RouteTarget};
 use sharex_uploaders::{DataKind, Job, NoInteraction, UploaderService, UploadersConfig};
 use std::path::Path;

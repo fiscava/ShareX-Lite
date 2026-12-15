@@ -420,7 +420,7 @@ impl std::fmt::Debug for ProxySettings {
             .field("host", &self.host)
             .field("port", &self.port)
             .field("username", &self.username)
-            .field("password", &crate::oauth::redact_str(&self.password))
+            .field("password", &crate::secrets::redact_str(&self.password))
             .finish()
     }
 }
@@ -870,6 +870,24 @@ struct ClientProxy {
     resolver: Option<Ipv6ProxyResolver>,
 }
 
+fn default_tls_config() -> Arc<rustls::ClientConfig> {
+    static CONFIG: std::sync::OnceLock<Arc<rustls::ClientConfig>> = std::sync::OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let roots = rustls::RootCertStore {
+                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+            };
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .expect("default rustls protocol versions")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Arc::new(config)
+        })
+        .clone()
+}
+
 /// The roots an https proxy's certificate is checked against: the web roots, as for an upload
 /// target's (ureq's own). Tests put their own authority here.
 fn proxy_tls_config() -> Arc<rustls::ClientConfig> {
@@ -877,7 +895,7 @@ fn proxy_tls_config() -> Arc<rustls::ClientConfig> {
     if let Some(config) = tests::PROXY_TLS.with(|c| c.borrow().clone()) {
         return config;
     }
-    crate::email::default_tls_config()
+    default_tls_config()
 }
 
 /// Keeps a [`ProxyRelay`] listening for as long as an agent that uses it lives.

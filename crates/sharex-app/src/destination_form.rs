@@ -1162,13 +1162,7 @@ mod tests {
             let (fields, _) = form_fields(&json!({ *key: "v" }), &[]);
             assert_eq!(fields[0].kind, FieldKind::Secret, "{key}");
         }
-        for key in [
-            "B2ApplicationKey",
-            "VgymeUserKey",
-            "MegaSessionID",
-            "MegaMasterKey",
-            "YourlsSignature",
-        ] {
+        for key in ["SecretAccessKey", "APIKey"] {
             assert!(is_secret_key(key));
         }
     }
@@ -1351,7 +1345,7 @@ mod tests {
             SEALED_MARKER, has_inline_secrets, load_instance_secrets, seal_instance,
         };
         use sharex_uploaders::instances::{DestinationInstance, PremadeFileType};
-        use sharex_uploaders::oauth::MemorySecretStore;
+        use sharex_uploaders::secrets::MemorySecretStore;
 
         let store = MemorySecretStore::new();
         let mut inst = DestinationInstance {

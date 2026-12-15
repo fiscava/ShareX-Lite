@@ -5,18 +5,13 @@
 //! All data lives in `FileTypeRoutes.json` (sidecar to `UploadersConfig.json`), guaranteeing strict
 //! backward compatibility with legacy C# Avalonia `UploadersConfig.json`.
 
-use crate::config::{
-    AmazonS3Settings, FlickrSettings, ImageShackOptions, ImgFishSettings, LambdaSettings, LobFileSettings,
-    LocalhostAccount, PastebinSettings, PlikSettings, PomfUploader, PrivateBinSettings, PushbulletSettings,
-    UploadersConfig,
-};
+use crate::config::{AmazonS3Settings, ImgFishSettings, UploadersConfig};
 use crate::crypto;
-use crate::custom::{CustomUploaderDestinationType, CustomUploaderItem};
-use crate::oauth::secrets::{SecretError, SecretStore};
 use crate::routes::{FileTypeRouteTable, is_override_image_ext, is_override_text_ext, normalize_extension};
+use crate::secrets::{SecretError, SecretStore};
 pub use crate::instance_secrets::{
     apply_instance_to_config_with_secrets, extract_instance_secrets, instance_secret_key, load_instance_secrets,
-    oauth_keys_for, save_instance_secrets, snapshot_with_secrets_from_config, store_settings_secrets,
+    save_instance_secrets, snapshot_with_secrets_from_config, store_settings_secrets,
     try_apply_instance_to_config_with_secrets, has_inline_secrets, seal_instance, SEALED_MARKER,
 };
 pub use crate::instance_validate::{validate_target_config, validate_uploader_config};
@@ -252,27 +247,7 @@ pub struct DestinationRoute {
 }
 
 /// Maximum premade file types an uploader type can accept (R008 §3.1).
-pub fn max_accepts_for_uploader(uploader: &str, settings: &Value) -> Vec<PremadeFileType> {
-    if uploader.eq_ignore_ascii_case("CustomUploader") {
-        let dest = serde_json::from_value::<CustomUploaderItem>(settings.clone())
-            .map(|c| c.destination_type)
-            .unwrap_or(CustomUploaderDestinationType::FileUploader);
-        if dest.is_empty() || dest.contains(CustomUploaderDestinationType::FileUploader) {
-            return PremadeFileType::ALL.to_vec();
-        }
-        let mut out = BTreeSet::new();
-        if dest.contains(CustomUploaderDestinationType::ImageUploader) {
-            out.insert(PremadeFileType::Images);
-        }
-        if dest.contains(CustomUploaderDestinationType::TextUploader) {
-            out.insert(PremadeFileType::Text);
-        }
-        if out.is_empty() {
-            return PremadeFileType::ALL.to_vec();
-        }
-        return out.into_iter().collect();
-    }
-
+pub fn max_accepts_for_uploader(uploader: &str, _settings: &Value) -> Vec<PremadeFileType> {
     match UploaderService::from_identifier(uploader) {
         Some(UploaderService::Image(_)) => vec![PremadeFileType::Images],
         Some(UploaderService::Text(_)) => vec![PremadeFileType::Text],
@@ -327,137 +302,35 @@ pub fn instance_compatible_with(
 }
 
 /// Clones `base` and applies `instance.settings` onto it so multiple instances of the same uploader
-/// (e.g. `"S3 Media"`, `"S3 Backups"`, `"R2 Videos"`, or multiple custom uploaders) run independently.
+/// (e.g. `"S3 Media"`, `"S3 Backups"`, `"R2 Videos"`) run independently.
 /// Credentials kept in a [`SecretStore`] are not hydrated here; see [`apply_instance_to_config_with_secrets`].
-pub fn apply_instance_to_config(base: &UploadersConfig, instance: &DestinationInstance) -> (UploadersConfig, Option<usize>) {
+pub fn apply_instance_to_config(base: &UploadersConfig, instance: &DestinationInstance) -> UploadersConfig {
     apply_instance_to_config_with_secrets(base, instance, None)
 }
 
-pub(crate) fn apply_instance_settings(base: &UploadersConfig, instance: &DestinationInstance) -> (UploadersConfig, Option<usize>) {
+pub(crate) fn apply_instance_settings(base: &UploadersConfig, instance: &DestinationInstance) -> UploadersConfig {
     let mut cfg = base.clone();
-    if instance.uploader.eq_ignore_ascii_case("CustomUploader") {
-        if let Ok(item) = serde_json::from_value::<CustomUploaderItem>(instance.settings.clone()) {
-            let idx = cfg.custom_uploaders_list.len();
-            cfg.custom_uploaders_list.push(item);
-            return (cfg, Some(idx));
-        }
-        return (cfg, None);
-    }
-
     if instance.uploader.eq_ignore_ascii_case("AmazonS3") {
         if let Ok(s3) = serde_json::from_value::<AmazonS3Settings>(instance.settings.clone()) {
             cfg.amazon_s3_settings = s3;
         }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("Lambda") {
-        if let Ok(lam) = serde_json::from_value::<LambdaSettings>(instance.settings.clone()) {
-            cfg.lambda_settings = lam;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("Pomf") {
-        if let Ok(pomf) = serde_json::from_value::<PomfUploader>(instance.settings.clone()) {
-            cfg.pomf_uploader = pomf;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("Pastebin") {
-        if let Ok(pb) = serde_json::from_value::<PastebinSettings>(instance.settings.clone()) {
-            cfg.pastebin_settings = pb;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("PrivateBin") {
-        if let Ok(pbin) = serde_json::from_value::<PrivateBinSettings>(instance.settings.clone()) {
-            cfg.private_bin_settings = pbin;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("ImageShack") {
-        if let Ok(opts) = serde_json::from_value::<ImageShackOptions>(instance.settings.clone()) {
-            cfg.image_shack_settings = opts;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("Flickr") {
-        if let Ok(settings) = serde_json::from_value::<FlickrSettings>(instance.settings.clone()) {
-            cfg.flickr_settings = settings;
-        }
-        return (cfg, None);
+        return cfg;
     }
     if instance.uploader.eq_ignore_ascii_case("ImgFish") {
         if let Ok(settings) = serde_json::from_value::<ImgFishSettings>(instance.settings.clone()) {
             cfg.img_fish_settings = settings;
         }
-        return (cfg, None);
+        return cfg;
     }
-    if instance.uploader.eq_ignore_ascii_case("Lithiio") {
-        if let Ok(settings) = serde_json::from_value::<LobFileSettings>(instance.settings.clone()) {
-            cfg.lithiio_settings = settings;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("Plik") {
-        if let Ok(settings) = serde_json::from_value::<PlikSettings>(instance.settings.clone()) {
-            cfg.plik_settings = settings;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("Pushbullet") {
-        if let Ok(settings) = serde_json::from_value::<PushbulletSettings>(instance.settings.clone()) {
-            cfg.pushbullet_settings = settings;
-        }
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("FTP") {
-        // The instance's own account and nothing else: never the legacy list (its accounts hold their own passwords).
-        cfg.ftp_account_list = crate::remote::instance_account(&instance.settings).into_iter().collect();
-        cfg.ftp_selected_image = 0;
-        cfg.ftp_selected_text = 0;
-        cfg.ftp_selected_file = 0;
-        return (cfg, None);
-    }
-    if instance.uploader.eq_ignore_ascii_case("SharedFolder") {
-        if let Ok(acct) = serde_json::from_value::<LocalhostAccount>(instance.settings.clone()) {
-            let idx = cfg.localhost_account_list.len() as i32;
-            cfg.localhost_account_list.push(acct);
-            cfg.localhost_selected_images = idx;
-            cfg.localhost_selected_text = idx;
-            cfg.localhost_selected_files = idx;
-        }
-        return (cfg, None);
-    }
-
-    // For flat-field uploaders (B2, Azure, OwnCloud, Seafile, Immich, Dropbox, Imgur, Gist, Hastebin),
-    // merge any PascalCase settings keys from `instance.settings` onto the serialized config object.
-    if let Value::Object(patch) = &instance.settings
-        && !patch.is_empty()
-        && let Ok(Value::Object(mut base_map)) = serde_json::to_value(&cfg)
-    {
-        for (k, v) in patch {
-            base_map.insert(k.clone(), v.clone());
-        }
-        if let Ok(mut merged) = serde_json::from_value::<UploadersConfig>(Value::Object(base_map)) {
-            // OAuth accounts (their secrets never serialize) are restored by the caller. The task's text format
-            // never serializes either: keep the one this upload was given.
-            merged.task_text_format = std::mem::take(&mut cfg.task_text_format);
-            cfg = merged;
-        }
-    }
-    (cfg, None)
+    cfg
 }
 
-/// Checks that `settings` deserialize into what the upload path ([`apply_instance_settings`]) reads for `uploader`:
-/// the uploader's own settings type for the ones that have one, otherwise a flat merge into [`UploadersConfig`].
-/// The upload path silently ignores settings that do not fit; Apply uses this to refuse them instead. The error
-/// names the offending members only, never a value (serde's own messages echo the input).
+/// Checks that `settings` deserialize into what the upload path ([`apply_instance_settings`]) reads for `uploader`.
 pub fn validate_instance_settings(uploader: &str, settings: &Value) -> Result<(), String> {
     fn check<T: Default + Serialize + serde::de::DeserializeOwned>(settings: &Value) -> Result<(), String> {
         if serde_json::from_value::<T>(settings.clone()).is_ok() {
             return Ok(());
         }
-        // Find the members that fail on their own, on top of the defaults.
         let mut bad = Vec::new();
         if let (Value::Object(patch), Ok(Value::Object(base))) = (settings, serde_json::to_value(T::default())) {
             for (k, v) in patch {
@@ -478,270 +351,21 @@ pub fn validate_instance_settings(uploader: &str, settings: &Value) -> Result<()
     if !settings.is_object() {
         return Err("Instance settings must be a JSON object.".to_string());
     }
-    let is = |name: &str| uploader.eq_ignore_ascii_case(name);
-    if is("CustomUploader") {
-        check::<CustomUploaderItem>(settings)
-    } else if is("AmazonS3") {
+    if uploader.eq_ignore_ascii_case("AmazonS3") {
         check::<AmazonS3Settings>(settings)
-    } else if is("Lambda") {
-        check::<LambdaSettings>(settings)
-    } else if is("Pomf") {
-        check::<PomfUploader>(settings)
-    } else if is("Pastebin") {
-        check::<PastebinSettings>(settings)
-    } else if is("PrivateBin") {
-        check::<PrivateBinSettings>(settings)
-    } else if is("ImageShack") {
-        check::<ImageShackOptions>(settings)
-    } else if is("Flickr") {
-        check::<FlickrSettings>(settings)
-    } else if is("ImgFish") {
+    } else if uploader.eq_ignore_ascii_case("ImgFish") {
         check::<ImgFishSettings>(settings)
-    } else if is("Lithiio") {
-        check::<LobFileSettings>(settings)
-    } else if is("Plik") {
-        check::<PlikSettings>(settings)
-    } else if is("Pushbullet") {
-        check::<PushbulletSettings>(settings)
-    } else if is("SharedFolder") {
-        check::<LocalhostAccount>(settings)
-    } else if is("FTP") {
-        // Exactly one account in `FTPAccountList`, and it must be a valid account object.
-        match settings.get("FTPAccountList") {
-            Some(Value::Array(a)) if a.len() == 1 && serde_json::from_value::<crate::ftp::FtpAccount>(a[0].clone()).is_ok() => Ok(()),
-            _ => Err("Invalid value for: FTPAccountList (it must hold exactly one account).".to_string()),
-        }
     } else {
         check::<UploadersConfig>(settings)
     }
 }
 
 /// Extracts the current legacy settings snapshot for a built-in uploader from `UploadersConfig`, with every
-/// credential inline. Use [`snapshot_with_secrets_from_config`] to keep credentials out of the snapshot.
+/// credential inline.
 pub fn snapshot_settings_from_config(uploader: &str, config: &UploadersConfig) -> Value {
-    let mut value = snapshot_core(uploader, config);
-    // The OAuth accounts (without their secrets) and signed-in user infos the uploader uses.
-    if let Value::Object(map) = &mut value {
-        for key in oauth_keys_for(uploader) {
-            let v = match *key {
-                "ImgurOAuth2Info" => serde_json::to_value(&config.imgur_oauth2_info),
-                "GistOAuth2Info" => serde_json::to_value(&config.gist_oauth2_info),
-                "DropboxOAuth2Info" => serde_json::to_value(&config.dropbox_oauth2_info),
-                "OneDriveV2OAuth2Info" => serde_json::to_value(&config.onedrive_v2_oauth2_info),
-                "GoogleDriveOAuth2Info" => serde_json::to_value(&config.google_drive_oauth2_info),
-                "BoxOAuth2Info" => serde_json::to_value(&config.box_oauth2_info),
-                "YouTubeOAuth2Info" => serde_json::to_value(&config.youtube_oauth2_info),
-                "GoogleCloudStorageOAuth2Info" => serde_json::to_value(&config.google_cloud_storage_oauth2_info),
-                "FlickrOAuthInfo" => serde_json::to_value(&config.flickr_oauth_info),
-                _ => continue,
-            };
-            if let Ok(v) = v {
-                map.insert((*key).to_string(), v);
-            }
-        }
-        let user_info = match uploader {
-            "GoogleDrive" => Some(("GoogleDriveUserInfo", serde_json::to_value(&config.google_drive_user_info))),
-            "YouTube" => Some(("YouTubeUserInfo", serde_json::to_value(&config.youtube_user_info))),
-            "GoogleCloudStorage" => Some(("GoogleCloudStorageUserInfo", serde_json::to_value(&config.google_cloud_storage_user_info))),
-            _ => None,
-        };
-        if let Some((key, Ok(v))) = user_info {
-            map.insert(key.to_string(), v);
-        }
-    }
-    value
-}
-
-fn snapshot_core(uploader: &str, config: &UploadersConfig) -> Value {
-    match uploader {
-        "OneDrive" => serde_json::json!({
-            "OneDriveV2SelectedFolder": config.onedrive_v2_selected_folder,
-            "OneDriveAutoCreateShareableLink": config.onedrive_auto_create_shareable_link,
-            "OneDriveUseDirectLink": config.onedrive_use_direct_link,
-        }),
-        "Box" => serde_json::json!({
-            "BoxSelectedFolder": config.box_selected_folder,
-            "BoxShare": config.box_share,
-            "BoxShareAccessLevel": config.box_share_access_level,
-        }),
-        "YouTube" => serde_json::json!({
-            "YouTubePrivacyType": config.youtube_privacy_type,
-            "YouTubeUseShortenedLink": config.youtube_use_shortened_link,
-            "YouTubeShowDialog": config.youtube_show_dialog,
-        }),
-        _ => snapshot_legacy(uploader, config),
-    }
-}
-
-fn snapshot_legacy(uploader: &str, config: &UploadersConfig) -> Value {
     match uploader {
         "AmazonS3" => serde_json::to_value(&config.amazon_s3_settings).unwrap_or(Value::Object(Map::new())),
-        "Lambda" => serde_json::to_value(&config.lambda_settings).unwrap_or(Value::Object(Map::new())),
-        "Pomf" => serde_json::to_value(&config.pomf_uploader).unwrap_or(Value::Object(Map::new())),
-        "BackblazeB2" => serde_json::json!({
-            "B2ApplicationKeyId": config.b2_application_key_id,
-            "B2ApplicationKey": config.b2_application_key,
-            "B2BucketName": config.b2_bucket_name,
-            "B2UploadPath": config.b2_upload_path,
-            "B2UseCustomUrl": config.b2_use_custom_url,
-            "B2CustomUrl": config.b2_custom_url,
-        }),
-        "AzureStorage" => serde_json::json!({
-            "AzureStorageAccountName": config.azure_storage_account_name,
-            "AzureStorageAccountAccessKey": config.azure_storage_account_access_key,
-            "AzureStorageContainer": config.azure_storage_container,
-            "AzureStorageEnvironment": config.azure_storage_environment,
-            "AzureStorageCustomDomain": config.azure_storage_custom_domain,
-            "AzureStorageUploadPath": config.azure_storage_upload_path,
-            "AzureStorageCacheControl": config.azure_storage_cache_control,
-        }),
-        "OwnCloud" => serde_json::json!({
-            "OwnCloudHost": config.own_cloud_host,
-            "OwnCloudUsername": config.own_cloud_username,
-            "OwnCloudPassword": config.own_cloud_password,
-            "OwnCloudPath": config.own_cloud_path,
-            "OwnCloudExpiryTime": config.own_cloud_expiry_time,
-            "OwnCloudCreateShare": config.own_cloud_create_share,
-            "OwnCloudDirectLink": config.own_cloud_direct_link,
-            "OwnCloud81Compatibility": config.own_cloud_81_compatibility,
-            "OwnCloudUsePreviewLinks": config.own_cloud_use_preview_links,
-            "OwnCloudAppendFileNameToURL": config.own_cloud_append_file_name_to_url,
-            "OwnCloudAutoExpire": config.own_cloud_auto_expire,
-        }),
-        "Seafile" => serde_json::json!({
-            "SeafileAPIURL": config.seafile_api_url,
-            "SeafileAuthToken": config.seafile_auth_token,
-            "SeafileRepoID": config.seafile_repo_id,
-            "SeafilePath": config.seafile_path,
-            "SeafileIsLibraryEncrypted": config.seafile_is_library_encrypted,
-            "SeafileEncryptedLibraryPassword": config.seafile_encrypted_library_password,
-            "SeafileCreateShareableURL": config.seafile_create_shareable_url,
-            "SeafileCreateShareableURLRaw": config.seafile_create_shareable_url_raw,
-            "SeafileShareDaysToExpire": config.seafile_share_days_to_expire,
-            "SeafileSharePassword": config.seafile_share_password,
-        }),
-        "Immich" => serde_json::json!({
-            "ImmichURL": config.immich_url,
-            "ImmichAPIKey": config.immich_api_key,
-            "ImmichAutoCreateShareableLink": config.immich_auto_create_shareable_link,
-            "ImmichShowMetadata": config.immich_show_metadata,
-        }),
-        "Dropbox" => serde_json::json!({
-            "DropboxUploadPath": config.dropbox_upload_path,
-            "DropboxAutoCreateShareableLink": config.dropbox_auto_create_shareable_link,
-            "DropboxUseDirectLink": config.dropbox_use_direct_link,
-        }),
-        "GoogleDrive" => serde_json::json!({
-            "GoogleDriveIsPublic": config.google_drive_is_public,
-            "GoogleDriveDirectLink": config.google_drive_direct_link,
-            "GoogleDriveUseFolder": config.google_drive_use_folder,
-            "GoogleDriveFolderID": config.google_drive_folder_id,
-            "GoogleDriveSelectedDrive": config.google_drive_selected_drive,
-        }),
-        "GoogleCloudStorage" => serde_json::json!({
-            "GoogleCloudStorageBucket": config.google_cloud_storage_bucket,
-            "GoogleCloudStorageDomain": config.google_cloud_storage_domain,
-            "GoogleCloudStorageObjectPrefix": config.google_cloud_storage_object_prefix,
-            "GoogleCloudStorageRemoveExtensionImage": config.google_cloud_storage_remove_extension_image,
-            "GoogleCloudStorageRemoveExtensionVideo": config.google_cloud_storage_remove_extension_video,
-            "GoogleCloudStorageRemoveExtensionText": config.google_cloud_storage_remove_extension_text,
-            "GoogleCloudStorageSetPublicACL": config.google_cloud_storage_set_public_acl,
-        }),
-        "Imgur" => serde_json::json!({
-            "ImgurAccountType": config.imgur_account_type,
-            "ImgurDirectLink": config.imgur_direct_link,
-            "ImgurThumbnailType": config.imgur_thumbnail_type,
-            "ImgurUseGIFV": config.imgur_use_gifv,
-            "ImgurUploadSelectedAlbum": config.imgur_upload_selected_album,
-            "ImgurSelectedAlbum": config.imgur_selected_album,
-        }),
-        "ImageShack" => serde_json::to_value(&config.image_shack_settings).unwrap_or(Value::Object(Map::new())),
-        "Flickr" => serde_json::to_value(&config.flickr_settings).unwrap_or(Value::Object(Map::new())),
-        "Chevereto" => serde_json::json!({
-            "CheveretoUploader": config.chevereto_uploader,
-            "CheveretoDirectURL": config.chevereto_direct_url,
-        }),
-        "Vgyme" => serde_json::json!({
-            "VgymeUserKey": config.vgyme_user_key,
-        }),
-        "Gist" => serde_json::json!({
-            "GistPublishPublic": config.gist_publish_public,
-            "GistRawURL": config.gist_raw_url,
-            "GistCustomURL": config.gist_custom_url,
-        }),
-        "Hastebin" => serde_json::json!({
-            "HastebinCustomDomain": config.hastebin_custom_domain,
-            "HastebinSyntaxHighlighting": config.hastebin_syntax_highlighting,
-            "HastebinUseFileExtension": config.hastebin_use_file_extension,
-        }),
-        "Pastebin" => serde_json::to_value(&config.pastebin_settings).unwrap_or(Value::Object(Map::new())),
-        "Paste_ee" => serde_json::json!({
-            "Paste_eeUserKey": config.paste_ee_user_key,
-            "Paste_eeEncryptPaste": config.paste_ee_encrypt_paste,
-        }),
-        "Upaste" => serde_json::json!({
-            "UpasteUserKey": config.upaste_user_key,
-            "UpasteIsPublic": config.upaste_is_public,
-        }),
-        "OneTimeSecret" => serde_json::json!({
-            "OneTimeSecretAPIUsername": config.one_time_secret_api_username,
-            "OneTimeSecretAPIKey": config.one_time_secret_api_key,
-        }),
-        "Pastie" => serde_json::json!({
-            "PastieIsPublic": config.pastie_is_public,
-        }),
-        "PrivateBin" => serde_json::to_value(&config.private_bin_settings).unwrap_or(Value::Object(Map::new())),
-        "Puush" => serde_json::json!({
-            "PuushAPIKey": config.puush_api_key,
-        }),
-        "Mega" => serde_json::json!({
-            "MegaEmail": config.mega_email,
-            "MegaSessionID": config.mega_session_id,
-            "MegaMasterKey": config.mega_master_key,
-            "MegaSelectedFolder": config.mega_selected_folder,
-        }),
-        "MediaFire" => serde_json::json!({
-            "MediaFireUsername": config.media_fire_username,
-            "MediaFirePassword": config.media_fire_password,
-            "MediaFirePath": config.media_fire_path,
-            "MediaFireUseLongLink": config.media_fire_use_long_link,
-        }),
-        "SendSpace" => serde_json::json!({
-            "SendSpaceAccountType": config.send_space_account_type,
-            "SendSpaceUsername": config.send_space_username,
-            "SendSpacePassword": config.send_space_password,
-        }),
         "ImgFish" => serde_json::to_value(&config.img_fish_settings).unwrap_or(Value::Object(Map::new())),
-        "Streamable" => serde_json::json!({
-            "StreamableUsername": config.streamable_username,
-            "StreamablePassword": config.streamable_password,
-            "StreamableUseDirectURL": config.streamable_use_direct_url,
-        }),
-        "Sul" => serde_json::json!({
-            "SulAPIKey": config.sul_api_key,
-        }),
-        // The account a new FTP instance starts from: the one chosen for files, else a new account.
-        "FTP" => crate::remote::instance_settings(&crate::remote::selected_account(config).cloned().unwrap_or_default()),
-        "Lithiio" => serde_json::to_value(&config.lithiio_settings).unwrap_or(Value::Object(Map::new())),
-        "Plik" => serde_json::to_value(&config.plik_settings).unwrap_or(Value::Object(Map::new())),
-        "Pushbullet" => serde_json::to_value(&config.pushbullet_settings).unwrap_or(Value::Object(Map::new())),
-        "Email" => serde_json::json!({
-            "EmailSmtpServer": config.email_smtp_server,
-            "EmailSmtpPort": config.email_smtp_port,
-            "EmailFrom": config.email_from,
-            "EmailPassword": config.email_password,
-            "EmailRememberLastTo": config.email_remember_last_to,
-            "EmailLastTo": config.email_last_to,
-            "EmailDefaultSubject": config.email_default_subject,
-            "EmailDefaultBody": config.email_default_body,
-            "EmailAutomaticSend": config.email_automatic_send,
-            "EmailAutomaticSendTo": config.email_automatic_send_to,
-        }),
-        "Localhostr" => serde_json::json!({
-            "LocalhostrEmail": config.localhostr_email,
-            "LocalhostrPassword": config.localhostr_password,
-            "LocalhostrDirectURL": config.localhostr_direct_url,
-        }),
         _ => Value::Object(Map::new()),
     }
 }
@@ -1017,25 +641,11 @@ pub fn repair_hotkey_overrides(hotkeys: &mut HotkeysConfig, migrated: &Migration
     out
 }
 
-/// The one existing instance that is the migrated `m`: same uploader and name, and (for uploaders whose accounts are
-/// positional list entries) the same non-secret identifying settings. None when no instance or more than one matches.
+/// The one existing instance that is the migrated `m`: same uploader and name.
+/// None when no instance or more than one matches.
 fn unique_existing_match<'a>(m: &DestinationInstance, existing: &'a [DestinationInstance]) -> Option<&'a DestinationInstance> {
-    let identity_keys: &[&str] = match m.uploader.as_str() {
-        "CustomUploader" => &["RequestURL", "RequestUrl", "DestinationType"],
-        "SharedFolder" => &["LocalhostRoot", "SubFolderPath", "HttpHomePath", "Port"],
-        "FTP" => &["Protocol", "Host", "Port", "Username", "SubFolderPath"],
-        _ => &[],
-    };
-    // An FTP instance keeps its account nested in `FTPAccountList[0]`.
-    let identity = |v: &Value| match m.uploader.as_str() {
-        "FTP" => crate::remote::instance_account(v).and_then(|a| serde_json::to_value(a).ok()).unwrap_or(Value::Null),
-        _ => v.clone(),
-    };
-    let field = |v: &Value, key: &str| identity(v).as_object().and_then(|o| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.clone()));
     let mut found = existing.iter().filter(|e| {
-        e.uploader == m.uploader
-            && e.name.eq_ignore_ascii_case(&m.name)
-            && identity_keys.iter().all(|k| field(&e.settings, k) == field(&m.settings, k))
+        e.uploader == m.uploader && e.name.eq_ignore_ascii_case(&m.name)
     });
     let first = found.next()?;
     found.next().is_none().then_some(first)
@@ -1130,194 +740,11 @@ pub fn migrate_from_legacy_with_secrets(
         id
     };
 
-    // 1. Create an instance per custom uploader (preserving exact index mapping during migration).
-    let mut custom_ids: Vec<String> = Vec::with_capacity(uploaders.custom_uploaders_list.len());
-    for (idx, item) in uploaders.custom_uploaders_list.iter().enumerate() {
-        let base_name = if !item.name.trim().is_empty() {
-            item.name.trim().to_string()
-        } else {
-            format!("Custom uploader {}", idx + 1)
-        };
-        let name = unique_instance_name(&table.instances, &base_name);
-        let settings = serde_json::to_value(item).unwrap_or(Value::Object(Map::new()));
-        let accepts = max_accepts_for_uploader("CustomUploader", &settings);
-        let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
-            name: name.clone(),
-            uploader: "CustomUploader".into(),
-            settings,
-            accepts,
-            secret_ref: None,
-        };
-        match secrets {
-            Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, None) {
-                    // Never leave a credential in the instance when it could not be stored.
-                    crate::instance_secrets::strip_secrets(&mut inst.settings);
-                    report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
-                }
-            }
-            None => crate::instance_secrets::strip_secrets(&mut inst.settings),
-        }
-        let id = inst.id.clone();
-        table.instances.push(inst);
-        report.created_instances.push(format!("{name} [CustomUploader] ({id})"));
-        custom_ids.push(id);
-    }
-
-    // 2. Create an instance per Shared Folder (LocalhostAccount).
-    let mut localhost_ids: Vec<String> = Vec::with_capacity(uploaders.localhost_account_list.len());
-    for (idx, acct) in uploaders.localhost_account_list.iter().enumerate() {
-        let base_name = acct
-            .name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("Shared folder {}", idx + 1));
-        let name = unique_instance_name(&table.instances, &base_name);
-        let settings = serde_json::to_value(acct).unwrap_or(Value::Object(Map::new()));
-        let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
-            name: name.clone(),
-            uploader: "SharedFolder".into(),
-            settings,
-            accepts: PremadeFileType::ALL.to_vec(),
-            secret_ref: None,
-        };
-        match secrets {
-            Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, None) {
-                    // Never leave a credential in the instance when it could not be stored.
-                    crate::instance_secrets::strip_secrets(&mut inst.settings);
-                    report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
-                }
-            }
-            None => crate::instance_secrets::strip_secrets(&mut inst.settings),
-        }
-        let id = inst.id.clone();
-        table.instances.push(inst);
-        report.created_instances.push(format!("{name} [SharedFolder] ({id})"));
-        localhost_ids.push(id);
-    }
-
-    // 2b. One instance per FTP, FTPS or SFTP account (`FTPAccountList`, which stays untouched in `UploadersConfig.json`).
-    // The instance's settings hold that one account as a `FTPAccountList` of one (merged over the legacy settings, so
-    // the other accounts never show through). Its password and key passphrase go to the secret store sealed per list
-    // element with an identity fingerprint (`instance_secrets`), like the legacy list.
-    let mut ftp_ids: Vec<String> = Vec::with_capacity(uploaders.ftp_account_list.len());
-    for (idx, acct) in uploaders.ftp_account_list.iter().enumerate() {
-        let base_name = Some(acct.name().trim()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| format!("FTP account {}", idx + 1));
-        let name = unique_instance_name(&table.instances, &base_name);
-        let settings = crate::remote::instance_settings(acct);
-        let mut inst = DestinationInstance {
-            id: crypto::uuid_v4(),
-            name: name.clone(),
-            uploader: "FTP".into(),
-            settings,
-            // Legacy FTP takes any file.
-            accepts: PremadeFileType::ALL.to_vec(),
-            secret_ref: None,
-        };
-        match secrets {
-            Some(store) => {
-                if let Err(e) = crate::instance_secrets::seal_instance(store, &mut inst, None) {
-                    // Never leave a credential in the instance when it could not be stored.
-                    crate::instance_secrets::strip_secrets(&mut inst.settings);
-                    report.unmapped.push(format!("Credentials of '{name}' could not be stored securely: {e}"));
-                }
-            }
-            None => crate::instance_secrets::strip_secrets(&mut inst.settings),
-        }
-        let id = inst.id.clone();
-        table.instances.push(inst);
-        report.created_instances.push(format!("{name} [FTP] ({id})"));
-        ftp_ids.push(id);
-    }
-
-    // 3. Always seed the default built-in instances that have non-empty configs so they appear in Instances.
-    for uploader_id in [
-        "Imgur",
-        "ImageShack",
-        "Flickr",
-        "Chevereto",
-        "Vgyme",
-        "Hastebin",
-        "Gist",
-        "Pastebin",
-        "Paste_ee",
-        "Upaste",
-        "OneTimeSecret",
-        "PrivateBin",
-        "Dropbox",
-        "OneDrive",
-        "Box",
-        "YouTube",
-        "GoogleDrive",
-        "GoogleCloudStorage",
-        "AmazonS3",
-        "BackblazeB2",
-        "AzureStorage",
-        "OwnCloud",
-        "Seafile",
-        "Immich",
-        "Puush",
-        "Mega",
-        "MediaFire",
-        "SendSpace",
-        "ImgFish",
-        "Streamable",
-        "Sul",
-        "Lithiio",
-        "Plik",
-        "Pushbullet",
-        "Localhostr",
-        "Pomf",
-        "Uguu",
-    ] {
+    // 1. Seed the default built-in instances for ShareX-Lite (Amazon S3 and img.fish).
+    for uploader_id in ["AmazonS3", "ImgFish"] {
         let has_config = match uploader_id {
-            "Imgur" | "Dropbox" => true,
-            "ImageShack" => uploaders.image_shack_settings.auth_token.as_deref().is_some_and(|t| !t.is_empty()),
-            "Flickr" => uploaders.flickr_oauth_info.is_some(),
-            "Chevereto" => uploaders.chevereto_uploader.upload_url.as_deref().is_some_and(|u| !u.is_empty()),
-            "Vgyme" => !uploaders.vgyme_user_key.is_empty(),
-            "Pastebin" => {
-                uploaders.pastebin_settings.username.as_deref().is_some_and(|s| !s.is_empty())
-                    || uploaders.pastebin_settings.user_key.as_deref().is_some_and(|s| !s.is_empty())
-                    || uploaders.pastebin_settings.raw_url
-            }
-            "Paste_ee" => !uploaders.paste_ee_user_key.is_empty(),
-            "Upaste" => !uploaders.upaste_user_key.is_empty(),
-            "OneTimeSecret" => !uploaders.one_time_secret_api_username.is_empty() || !uploaders.one_time_secret_api_key.is_empty(),
-            "PrivateBin" => {
-                (!uploaders.private_bin_settings.custom_url.is_empty()
-                    && uploaders.private_bin_settings.custom_url != "https://privatebin.net/")
-                    || !uploaders.private_bin_settings.paste_password.is_empty()
-            }
-            "OneDrive" => uploaders.onedrive_v2_oauth2_info.is_some(),
-            "Box" => uploaders.box_oauth2_info.is_some(),
-            "YouTube" => uploaders.youtube_oauth2_info.is_some(),
-            "GoogleDrive" => uploaders.google_drive_oauth2_info.is_some(),
-            "GoogleCloudStorage" => uploaders.google_cloud_storage_oauth2_info.is_some() || !uploaders.google_cloud_storage_bucket.is_empty(),
             "AmazonS3" => uploaders.amazon_s3_settings.bucket.as_deref().is_some_and(|b| !b.is_empty()),
-            "BackblazeB2" => !uploaders.b2_application_key_id.is_empty(),
-            "AzureStorage" => !uploaders.azure_storage_account_name.is_empty(),
-            "OwnCloud" => !uploaders.own_cloud_host.is_empty(),
-            "Seafile" => !uploaders.seafile_api_url.is_empty(),
-            "Immich" => !uploaders.immich_url.is_empty(),
-            "Puush" => !uploaders.puush_api_key.is_empty(),
-            "Mega" => !uploaders.mega_session_id.is_empty() && !uploaders.mega_master_key.is_empty(),
-            "MediaFire" => !uploaders.media_fire_username.is_empty() && !uploaders.media_fire_password.is_empty(),
-            "SendSpace" => !uploaders.send_space_username.is_empty() && !uploaders.send_space_password.is_empty(),
-            "ImgFish" => !uploaders.img_fish_settings.api_key.is_empty(),
-            "Streamable" => !uploaders.streamable_username.is_empty() && !uploaders.streamable_password.is_empty(),
-            "Sul" => !uploaders.sul_api_key.is_empty(),
-            "Lithiio" => !uploaders.lithiio_settings.user_api_key.is_empty(),
-            "Plik" => !uploaders.plik_settings.url.is_empty() && !uploaders.plik_settings.api_key.is_empty(),
-            "Pushbullet" => !uploaders.pushbullet_settings.user_api_key.is_empty(),
-            "Localhostr" => !uploaders.localhostr_email.is_empty() && !uploaders.localhostr_password.is_empty(),
-            "Pomf" => uploaders.pomf_uploader.upload_url.as_deref().is_some_and(|u| !u.is_empty()),
-            "Gist" => uploaders.gist_oauth2_info.is_some(),
+            "ImgFish" => true,
             _ => false,
         };
         if has_config {
@@ -1325,98 +752,30 @@ pub fn migrate_from_legacy_with_secrets(
         }
     }
 
-    // Helper: resolve a legacy destination enum value + category selection index into an instance ID.
+    // Helper: resolve a legacy destination enum value into an instance ID.
     let resolve_legacy_dest = |table: &mut FileTypeRouteTable,
                                report: &mut MigrationReport,
                                dest_name: &str,
-                               custom_idx: i32,
-                               localhost_idx: i32,
-                               ftp_idx: i32,
                                context: &str,
                                fallback_other_id: Option<&str>|
      -> String {
-        match dest_name {
-            "CustomImageUploader" | "CustomTextUploader" | "CustomFileUploader" => {
-                if let Ok(idx) = usize::try_from(custom_idx)
-                    && let Some(id) = custom_ids.get(idx)
-                {
-                    return id.clone();
-                }
-                report.unmapped.push(format!(
-                    "{context}: custom uploader index {custom_idx} is out of range ({} configured); routed to Other files.",
-                    custom_ids.len()
-                ));
-                fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-            }
-            "SharedFolder" => {
-                if let Ok(idx) = usize::try_from(localhost_idx)
-                    && let Some(id) = localhost_ids.get(idx)
-                {
-                    return id.clone();
-                }
-                report.unmapped.push(format!(
-                    "{context}: Shared folder index {localhost_idx} is out of range ({} configured); routed to Other files.",
-                    localhost_ids.len()
-                ));
-                fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-            }
-            "FTP" => {
-                if let Ok(idx) = usize::try_from(ftp_idx)
-                    && let Some(id) = ftp_ids.get(idx)
-                {
-                    return id.clone();
-                }
-                report.unmapped.push(format!(
-                    "{context}: FTP account index {ftp_idx} is out of range ({} configured); routed to Other files.",
-                    ftp_ids.len()
-                ));
-                fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-            }
-            other => {
-                if let Some(svc) = UploaderService::from_identifier(other) {
-                    ensure_builtin(table, report, svc.identifier())
-                } else {
-                    report.unmapped.push(format!("{context}: unknown destination '{other}'; routed to Other files."));
-                    fallback_other_id.map(str::to_string).unwrap_or_else(|| ensure_builtin(table, report, "Dropbox"))
-                }
-            }
+        if let Some(svc) = UploaderService::from_identifier(dest_name) {
+            ensure_builtin(table, report, svc.identifier())
+        } else {
+            report.unmapped.push(format!("{context}: unsupported destination '{dest_name}'; routed to Other files."));
+            fallback_other_id
+                .map(str::to_string)
+                .unwrap_or_else(|| ensure_builtin(table, report, "ImgFish"))
         }
     };
 
-    // 4. Default routes from DefaultTaskSettings (OtherFiles first so fallback always exists).
+    // 2. Default routes from DefaultTaskSettings (OtherFiles first so fallback always exists).
     let def = &app.default_task_settings;
-    let other_id = resolve_legacy_dest(
-        &mut table,
-        &mut report,
-        &def.file_destination,
-        uploaders.custom_file_uploader_selected,
-        uploaders.localhost_selected_files,
-        uploaders.ftp_selected_file,
-        "Default Other files",
-        None,
-    );
+    let other_id = resolve_legacy_dest(&mut table, &mut report, &def.file_destination, "Default Other files", None);
     let img_dest = if def.image_destination == "FileUploader" { &def.image_file_destination } else { &def.image_destination };
-    let images_id = resolve_legacy_dest(
-        &mut table,
-        &mut report,
-        img_dest,
-        uploaders.custom_image_uploader_selected,
-        uploaders.localhost_selected_images,
-        uploaders.ftp_selected_image,
-        "Default Images",
-        Some(&other_id),
-    );
+    let images_id = resolve_legacy_dest(&mut table, &mut report, img_dest, "Default Images", Some(&other_id));
     let txt_dest = if def.text_destination == "FileUploader" { &def.text_file_destination } else { &def.text_destination };
-    let text_id = resolve_legacy_dest(
-        &mut table,
-        &mut report,
-        txt_dest,
-        uploaders.custom_text_uploader_selected,
-        uploaders.localhost_selected_text,
-        uploaders.ftp_selected_text,
-        "Default Text",
-        Some(&other_id),
-    );
+    let text_id = resolve_legacy_dest(&mut table, &mut report, txt_dest, "Default Text", Some(&other_id));
 
     // 4b. Extensions the saved lists send elsewhere than the premade types do (see the function docs). Each group is a
     // custom file type (matched before premade types) routed to the destination ShareX used.
@@ -1553,28 +912,14 @@ pub fn migrate_from_legacy_with_secrets(
                 "Hotkey #{hk_idx}: screenshots folder override is not a destination route; it stays in the hotkey's task settings."
             ));
         }
-        if ts.use_default_destinations && !ts.override_custom_uploader && !ts.override_ftp {
+        if ts.use_default_destinations {
             continue;
         }
-        // `FTPFileUploaderService.CreateUploader`: OverrideFTP takes the account at FTPIndex for every kind of data,
-        // account 0 when the index is out of range (`BetweenOrDefault`).
-        let ftp_idx = |selected: i32| {
-            if !ts.override_ftp {
-                selected
-            } else if (0..ftp_ids.len() as i32).contains(&ts.ftp_index) {
-                ts.ftp_index
-            } else {
-                0
-            }
-        };
         let mut overrides = Vec::new();
         let eff = ts.resolved(def);
-        let custom_idx_img = if ts.override_custom_uploader { ts.custom_uploader_index } else { uploaders.custom_image_uploader_selected };
-        let custom_idx_txt = if ts.override_custom_uploader { ts.custom_uploader_index } else { uploaders.custom_text_uploader_selected };
-        let custom_idx_file = if ts.override_custom_uploader { ts.custom_uploader_index } else { uploaders.custom_file_uploader_selected };
 
         let hk_img_dest = if eff.image_destination == "FileUploader" { &eff.image_file_destination } else { &eff.image_destination };
-        let hk_img_id = resolve_legacy_dest(&mut table, &mut report, hk_img_dest, custom_idx_img, uploaders.localhost_selected_images, ftp_idx(uploaders.ftp_selected_image), &format!("Hotkey #{hk_idx} Images"), Some(&other_id));
+        let hk_img_id = resolve_legacy_dest(&mut table, &mut report, hk_img_dest, &format!("Hotkey #{hk_idx} Images"), Some(&other_id));
         if hk_img_id != images_id {
             overrides.push(TaskRouteOverride {
                 file_type: FileTypeRef::Premade(PremadeFileType::Images).to_key(),
@@ -1583,7 +928,7 @@ pub fn migrate_from_legacy_with_secrets(
         }
 
         let hk_txt_dest = if eff.text_destination == "FileUploader" { &eff.text_file_destination } else { &eff.text_destination };
-        let hk_txt_id = resolve_legacy_dest(&mut table, &mut report, hk_txt_dest, custom_idx_txt, uploaders.localhost_selected_text, ftp_idx(uploaders.ftp_selected_text), &format!("Hotkey #{hk_idx} Text"), Some(&other_id));
+        let hk_txt_id = resolve_legacy_dest(&mut table, &mut report, hk_txt_dest, &format!("Hotkey #{hk_idx} Text"), Some(&other_id));
         if hk_txt_id != text_id {
             overrides.push(TaskRouteOverride {
                 file_type: FileTypeRef::Premade(PremadeFileType::Text).to_key(),
@@ -1591,7 +936,7 @@ pub fn migrate_from_legacy_with_secrets(
             });
         }
 
-        let hk_file_id = resolve_legacy_dest(&mut table, &mut report, &eff.file_destination, custom_idx_file, uploaders.localhost_selected_files, ftp_idx(uploaders.ftp_selected_file), &format!("Hotkey #{hk_idx} Other files"), Some(&other_id));
+        let hk_file_id = resolve_legacy_dest(&mut table, &mut report, &eff.file_destination, &format!("Hotkey #{hk_idx} Other files"), Some(&other_id));
         if hk_file_id != other_id {
             overrides.push(TaskRouteOverride {
                 file_type: FileTypeRef::Premade(PremadeFileType::OtherFiles).to_key(),
@@ -1698,17 +1043,17 @@ mod validate_tests {
     }
 
     #[test]
-    fn flat_uploader_member_types_are_checked_without_echoing_values() {
-        let err = validate_instance_settings("GoogleDrive", &json!({"GoogleDriveUserInfo": "hunter2-secret"})).unwrap_err();
-        assert!(err.contains("GoogleDriveUserInfo") && !err.contains("hunter2"), "{err}");
-        assert!(validate_instance_settings("Dropbox", &json!([1])).is_err());
+    fn imgfish_member_types_are_checked_without_echoing_values() {
+        let err = validate_instance_settings("ImgFish", &json!({"FileIDLength": "hunter2-secret"})).unwrap_err();
+        assert!(err.contains("FileIDLength") && !err.contains("hunter2"), "{err}");
+        assert!(validate_instance_settings("ImgFish", &json!([1])).is_err());
     }
 
     #[test]
     fn default_settings_of_every_uploader_validate() {
         let config = UploadersConfig::default();
-        let mut ids: Vec<&str> = crate::UploaderService::all().into_iter().map(|s| s.identifier()).collect();
-        ids.extend(["AmazonS3", "Lambda", "Pomf", "Pastebin", "PrivateBin", "ImageShack", "Flickr", "ImgFish", "Lithiio", "Plik", "Pushbullet", "SharedFolder", "FTP", "CustomUploader"]);
+        let ids: Vec<&str> = crate::UploaderService::all().into_iter().map(|s| s.identifier()).collect();
+        assert_eq!(ids, vec!["AmazonS3", "ImgFish"]);
         for id in ids {
             let settings = snapshot_settings_from_config(id, &config);
             assert!(validate_instance_settings(id, &settings).is_ok(), "{id}: {:?}", validate_instance_settings(id, &settings));

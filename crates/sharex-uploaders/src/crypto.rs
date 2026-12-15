@@ -2,7 +2,6 @@
 
 use crate::sys;
 use base64::Engine as _;
-use sha1::{Digest as _, Sha1};
 use sha2::{Digest as _, Sha256, Sha512};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,10 +13,6 @@ pub fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-pub fn sha1_hex(data: &[u8]) -> String {
-    hex_lower(&Sha1::digest(data))
-}
-
 pub fn sha256_hex(data: &[u8]) -> String {
     hex_lower(&Sha256::digest(data))
 }
@@ -26,9 +21,9 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
 }
 
-/// RFC 1321 MD5 digest (used by MediaFire request signatures and SendSpace login).
+/// RFC 1321 MD5 digest (used by Digest proxy authentication).
 pub fn md5(data: &[u8]) -> [u8; 16] {
-    md5::Md5::digest(data).into()
+    <md5::Md5 as md5::Digest>::digest(data).into()
 }
 
 pub fn md5_hex(data: &[u8]) -> String {
@@ -186,22 +181,11 @@ pub fn md4(data: &[u8]) -> [u8; 16] {
 /// RFC 2104 HMAC-MD5 using `md5::Md5` (used by NTLMv2 authentication on Unix).
 pub fn hmac_md5(key: &[u8], data: &[u8]) -> [u8; 16] {
     hmac::<64, 16>(key, data, |chunks| {
-        let mut h = md5::Md5::new();
+        let mut h = <md5::Md5 as md5::Digest>::new();
         for chunk in chunks {
-            h.update(chunk);
+            md5::Digest::update(&mut h, chunk);
         }
-        h.finalize().into()
-    })
-}
-
-/// RFC 2104 HMAC-SHA1 using `sha1::Sha1` (used by OAuth 1.0a `HMAC-SHA1`).
-pub fn hmac_sha1(key: &[u8], data: &[u8]) -> [u8; 20] {
-    hmac::<64, 20>(key, data, |chunks| {
-        let mut h = Sha1::new();
-        for chunk in chunks {
-            h.update(chunk);
-        }
-        h.finalize().into()
+        md5::Digest::finalize(h).into()
     })
 }
 
@@ -957,25 +941,6 @@ mod tests {
         assert_eq!(
             hex_lower(&hmac_sha256(&[0xaau8; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
-        );
-    }
-
-    #[test]
-    fn rfc2202_hmac_sha1_vectors() {
-        // Test Case 1
-        assert_eq!(
-            hex_lower(&hmac_sha1(&[0x0bu8; 20], b"Hi There")),
-            "b617318655057264e28bc0b6fb378c8ef146be00"
-        );
-        // Test Case 2
-        assert_eq!(
-            hex_lower(&hmac_sha1(b"Jefe", b"what do ya want for nothing?")),
-            "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
-        );
-        // Test Case 6 (key > 64 bytes)
-        assert_eq!(
-            hex_lower(&hmac_sha1(&[0xaau8; 80], b"Test Using Larger Than Block-Size Key - Hash Key First")),
-            "aa4ae5e15272d00e95705637ce8a3b55ed402112"
         );
     }
 

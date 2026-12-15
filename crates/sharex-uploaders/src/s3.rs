@@ -1,11 +1,11 @@
-//! Amazon S3 (and S3-compatible services) and Lambda file uploaders
-//! (`ShareX.UploadersLib/FileUploaders/AmazonS3.cs`, `Lambda.cs`).
+//! Amazon S3 (and S3-compatible services) file uploader
+//! (`ShareX.UploadersLib/FileUploaders/AmazonS3.cs`).
 
-use crate::config::{AmazonS3Settings, LambdaSettings, UploadersConfig};
+use crate::config::{AmazonS3Settings, UploadersConfig};
 use crate::crypto::{hex_lower, hmac_sha256, sha256_hex, unix_now_secs, utc_parts};
-use crate::http::{self, Body, Job, Method, Multipart};
+use crate::http::{self, Body, Job, Method};
+use crate::invalid_config;
 use crate::result::UploadResult;
-use crate::services::invalid_config;
 use crate::url;
 use sharex_core::name_parser::{NameParser, NameParserType};
 use sharex_l10n::{tr, uploaders as s};
@@ -18,7 +18,6 @@ const SIGNATURE_ALGORITHM: &str = "AWS4-HMAC-SHA256";
 const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 const DEFAULT_PART_SIZE: usize = 100 * 1024 * 1024;
 const MAXIMUM_PART_COUNT: usize = 10_000;
-const LAMBDA_UPLOAD_ENDPOINT: &str = "https://lbda.net/api/upload";
 
 /// One entry of the settings page's endpoint combo (`AmazonS3Endpoint`): the display name the combo shows
 /// (`ToString` returns `Name`), the endpoint it fills in and the region it fills in. C#'s two-argument
@@ -785,47 +784,6 @@ fn is_s3_error_xml(xml: &str) -> bool {
         Ok(doc) => doc.descendants().any(|n| n.is_element() && n.tag_name().name() == "Error"),
         Err(_) => true,
     }
-}
-
-/// Uploads to Lambda (`Lambda.cs`).
-pub fn lambda_upload(job: &Job, config: &UploadersConfig, data: Arc<[u8]>, file_name: &str) -> UploadResult {
-    lambda_upload_to(job, &config.lambda_settings, data, file_name, LAMBDA_UPLOAD_ENDPOINT)
-}
-
-/// Same as [`lambda_upload`] with a configurable endpoint for tests.
-pub fn lambda_upload_to(job: &Job, settings: &LambdaSettings, data: Arc<[u8]>, file_name: &str, endpoint: &str) -> UploadResult {
-    let mut result = UploadResult::default();
-    if settings.user_api_key.is_empty() {
-        result.errors.push(invalid_config(sharex_core::destinations::FILE_DESTINATIONS.describe("Lambda")));
-        return result;
-    }
-    let base_url = if settings.upload_url == "https://λ.pw/" || settings.upload_url.is_empty() {
-        "https://lbda.net/"
-    } else {
-        settings.upload_url.as_str()
-    };
-    let body = Body::Multipart(Multipart::new(vec![("api_key".into(), settings.user_api_key.clone())]).file("file", file_name, data));
-    let Some(r) = http::request(job, &mut result.errors, Method::Put, endpoint, &[], body) else {
-        result.errors.push(tr(s::Lambda_Upload_failed_check_API_key).into());
-        return result;
-    };
-    result.set_response(&r);
-    result.is_success = r.is_success();
-    // The body is read on a failed status too, for the errors Lambda lists.
-    let parsed = serde_json::from_str::<serde_json::Value>(&r.text);
-    result.response_info = Some(r);
-    if let Ok(v) = parsed {
-        if result.is_success {
-            if let Some(path) = v.get("url").and_then(serde_json::Value::as_str) {
-                result.url = format!("{base_url}{path}");
-            }
-        } else if let Some(errs) = v.get("errors").and_then(serde_json::Value::as_array) {
-            for e in errs.iter().filter_map(serde_json::Value::as_str) {
-                result.errors.push(e.to_string());
-            }
-        }
-    }
-    result
 }
 
 #[cfg(test)]

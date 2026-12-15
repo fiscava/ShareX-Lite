@@ -12,7 +12,7 @@ pub struct AppState {
     pub uploaders: sharex_uploaders::UploadersConfig,
     pub routes: sharex_uploaders::RouteStore,
     /// Where destination instances keep their credentials (R008 §3.9).
-    pub secrets: std::sync::Arc<sharex_uploaders::oauth::secrets::PlatformSecretStore>,
+    pub secrets: std::sync::Arc<sharex_uploaders::secrets::PlatformSecretStore>,
     /// Finished and running tasks shown in the main window, oldest first.
     pub tasks: Vec<crate::tasks::TaskItem>,
     pub next_task_id: u64,
@@ -159,7 +159,7 @@ impl AppState {
         uploaders.backward_compatibility();
         let routes_path = paths.file_type_routes_file(custom_uploaders_dir);
         let routes = sharex_uploaders::RouteStore::load(routes_path, paths.sandbox);
-        let secrets = std::sync::Arc::new(sharex_uploaders::oauth::secrets::PlatformSecretStore::for_personal_folder(&paths.personal_folder));
+        let secrets = std::sync::Arc::new(sharex_uploaders::secrets::PlatformSecretStore::for_personal_folder(&paths.personal_folder));
         // A Secrets.dat an earlier build wrote moves under the Windows data protection API (#971).
         if !paths.sandbox {
             secrets.migrate_fallback();

@@ -8,18 +8,18 @@
 
 use crate::config::UploadersConfig;
 use crate::crypto;
-use crate::custom::{CustomUploaderDestinationType, CustomUploaderItem, Interaction};
 use crate::http::Job;
 use crate::instances::{
     self, CustomFileType, DestinationInstance, DestinationRoute, FileTypeRef, PremadeFileType,
 };
-use crate::oauth::secrets::SecretStore;
+use crate::interaction::Interaction;
 use crate::result::UploadResult;
+use crate::secrets::SecretStore;
 use crate::url;
 use crate::{DataKind, Destinations, UploaderService};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sharex_core::files::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, file_name_extension};
+use sharex_core::files::{IMAGE_EXTENSIONS, file_name_extension};
 use sharex_core::settings::{TaskRouteOverride, UploaderFilter};
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
@@ -39,8 +39,6 @@ pub const TEXT_FILE_EXTENSIONS: &[&str] = &[
     "diff", "patch", "srt", "vtt",
 ];
 
-/// Prefix identifying a specific custom uploader by name in `FileTypeRoute.target`.
-pub const CUSTOM_TARGET_PREFIX: &str = "custom:";
 /// Prefix identifying a named destination instance by UUID in `FileTypeRoute.target`.
 pub const INSTANCE_TARGET_PREFIX: &str = "instance:";
 
@@ -76,11 +74,6 @@ pub struct FileTypeRouteTable {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RouteTarget {
     BuiltIn(UploaderService),
-    CustomUploader {
-        name: String,
-        index: usize,
-        destination_type: CustomUploaderDestinationType,
-    },
     /// A named [`DestinationInstance`] resolved by its stable UUID (ShareX#8868).
     Instance {
         id: String,
@@ -115,9 +108,8 @@ impl RouteTarget {
         Self::resolve_with_table(query, config, &FileTypeRouteTable::default())
     }
 
-    /// Resolves a target query against named [`DestinationInstance`]s in `table` first, then built-in
-    /// uploaders and legacy custom uploaders.
-    pub fn resolve_with_table(query: &str, config: &UploadersConfig, table: &FileTypeRouteTable) -> Result<Self, RouteTargetError> {
+    /// Resolves a target query against named [`DestinationInstance`]s in `table` first, then built-in uploaders.
+    pub fn resolve_with_table(query: &str, _config: &UploadersConfig, table: &FileTypeRouteTable) -> Result<Self, RouteTargetError> {
         let q = query.trim();
         if q.is_empty() {
             return Err(RouteTargetError::NotFound(String::new()));
@@ -128,11 +120,6 @@ impl RouteTarget {
             return find_destination_instance(rest.trim(), table);
         }
 
-        // Explicit `custom:<name>` prefix matches `UploadersConfig.custom_uploaders_list`.
-        if let Some(rest) = strip_prefix_ignore_ascii_case(q, CUSTOM_TARGET_PREFIX) {
-            return find_custom_uploader(rest.trim(), config);
-        }
-
         // Named destination instance by exact UUID, exact name, or 6+ char UUID prefix.
         match find_destination_instance(q, table) {
             Ok(inst) => return Ok(inst),
@@ -140,12 +127,12 @@ impl RouteTarget {
             Err(RouteTargetError::NotFound(_)) => {}
         }
 
-        // Built-in service identifier (e.g. "AmazonS3", "Dropbox", "Gist", "Imgur").
+        // Built-in service identifier (e.g. "AmazonS3", "ImgFish").
         if let Some(svc) = UploaderService::from_identifier(q) {
             return Ok(Self::BuiltIn(svc));
         }
 
-        // Built-in localized display name (e.g. "Amazon S3", "GitHub Gist", "Backblaze B2").
+        // Built-in localized display name (e.g. "Amazon S3", "img.fish").
         let built_in_by_name: Vec<UploaderService> = UploaderService::all()
             .into_iter()
             .filter(|svc| svc.service_name().eq_ignore_ascii_case(q))
@@ -160,13 +147,6 @@ impl RouteTarget {
             });
         }
 
-        // Custom uploader by display name (or request URL host if unnamed).
-        if let Ok(custom) = find_custom_uploader(q, config) {
-            return Ok(custom);
-        } else if let Err(e @ RouteTargetError::Ambiguous { .. }) = find_custom_uploader(q, config) {
-            return Err(e);
-        }
-
         Err(RouteTargetError::NotFound(q.into()))
     }
 
@@ -174,7 +154,6 @@ impl RouteTarget {
     pub fn canonical_target(&self) -> String {
         match self {
             Self::BuiltIn(svc) => svc.identifier().to_string(),
-            Self::CustomUploader { name, .. } => format!("{CUSTOM_TARGET_PREFIX}{name}"),
             Self::Instance { id, .. } => format!("{INSTANCE_TARGET_PREFIX}{id}"),
         }
     }
@@ -183,7 +162,7 @@ impl RouteTarget {
     pub fn display_name(&self) -> String {
         match self {
             Self::BuiltIn(svc) => svc.service_name().to_string(),
-            Self::CustomUploader { name, .. } | Self::Instance { name, .. } => name.clone(),
+            Self::Instance { name, .. } => name.clone(),
         }
     }
 
@@ -193,17 +172,6 @@ impl RouteTarget {
             Self::BuiltIn(UploaderService::Image(_)) => "Image",
             Self::BuiltIn(UploaderService::Text(_)) => "Text",
             Self::BuiltIn(UploaderService::File(_)) => "File",
-            Self::CustomUploader { destination_type, .. } => {
-                if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
-                    "File"
-                } else if destination_type.contains(CustomUploaderDestinationType::ImageUploader) {
-                    "Image"
-                } else if destination_type.contains(CustomUploaderDestinationType::TextUploader) {
-                    "Text"
-                } else {
-                    "File"
-                }
-            }
             Self::Instance { uploader, .. } => match UploaderService::from_identifier(uploader) {
                 Some(UploaderService::Image(_)) => "Image",
                 Some(UploaderService::Text(_)) => "Text",
@@ -226,14 +194,6 @@ pub fn describe_with_category(display_name: &str, category: &str) -> String {
         display_name.to_string()
     } else {
         format!("{display_name} ({category})")
-    }
-}
-
-fn custom_uploader_display_name(item: &CustomUploaderItem) -> String {
-    if !item.name.trim().is_empty() {
-        item.name.trim().to_string()
-    } else {
-        url::host_name(&item.request_url)
     }
 }
 
@@ -273,33 +233,6 @@ fn find_destination_instance(query: &str, table: &FileTypeRouteTable) -> Result<
     Err(RouteTargetError::NotFound(query.into()))
 }
 
-fn find_custom_uploader(query: &str, config: &UploadersConfig) -> Result<RouteTarget, RouteTargetError> {
-    let matches: Vec<(usize, &CustomUploaderItem, String)> = config
-        .custom_uploaders_list
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, item)| {
-            let name = custom_uploader_display_name(item);
-            (!name.is_empty() && name.eq_ignore_ascii_case(query)).then_some((idx, item, name))
-        })
-        .collect();
-    match matches.len() {
-        0 => Err(RouteTargetError::NotFound(query.into())),
-        1 => {
-            let (index, item, name) = &matches[0];
-            Ok(RouteTarget::CustomUploader {
-                name: name.clone(),
-                index: *index,
-                destination_type: item.destination_type,
-            })
-        }
-        _ => Err(RouteTargetError::Ambiguous {
-            query: query.into(),
-            matches: matches.iter().map(|(i, _, n)| format!("{n} (#{i})")).collect(),
-        }),
-    }
-}
-
 /// Normalizes a file extension per XerahS (`InstanceManager.NormalizeOverrideExtension`):
 /// lowercase, trimmed, no leading dot, preserves inner dots (`"tar.gz"`), rejects empty input or
 /// input containing path separators, wildcards, whitespace, or a trailing dot.
@@ -328,23 +261,10 @@ pub fn can_take_extension(target: &RouteTarget, extension: &str) -> Result<(), S
 
     let fits = match target {
         RouteTarget::BuiltIn(UploaderService::File(_)) => true,
-        RouteTarget::BuiltIn(UploaderService::Image(id)) => {
-            is_override_image_ext(last) || (id.eq_ignore_ascii_case("Imgur") && is_video_ext(last))
-        }
+        RouteTarget::BuiltIn(UploaderService::Image(_)) => is_override_image_ext(last),
         RouteTarget::BuiltIn(UploaderService::Text(_)) => is_override_text_ext(last),
-        RouteTarget::CustomUploader { destination_type, .. } => {
-            if destination_type.is_empty() || destination_type.contains(CustomUploaderDestinationType::FileUploader) {
-                true
-            } else {
-                let img_ok = destination_type.contains(CustomUploaderDestinationType::ImageUploader) && is_override_image_ext(last);
-                let txt_ok = destination_type.contains(CustomUploaderDestinationType::TextUploader) && is_override_text_ext(last);
-                img_ok || txt_ok
-            }
-        }
         RouteTarget::Instance { uploader, .. } => match UploaderService::from_identifier(uploader) {
-            Some(UploaderService::Image(id)) => {
-                is_override_image_ext(last) || (id.eq_ignore_ascii_case("Imgur") && is_video_ext(last))
-            }
+            Some(UploaderService::Image(_)) => is_override_image_ext(last),
             Some(UploaderService::Text(_)) => is_override_text_ext(last),
             _ => true,
         },
@@ -368,11 +288,6 @@ pub fn is_override_image_ext(ext: &str) -> bool {
 pub fn is_override_text_ext(ext: &str) -> bool {
     let ext = ext.trim().trim_start_matches('.');
     TEXT_FILE_EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(ext))
-}
-
-fn is_video_ext(ext: &str) -> bool {
-    let ext = ext.trim().trim_start_matches('.');
-    VIDEO_EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(ext)) || ext.eq_ignore_ascii_case("gifv")
 }
 
 fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
@@ -1101,15 +1016,15 @@ fn resolve_instance_id(
 fn default_service_for_kind(destinations: &Destinations, kind: DataKind) -> UploaderService {
     match kind {
         DataKind::Image if destinations.image != "FileUploader" => UploaderService::from_identifier(&destinations.image)
-            .unwrap_or(UploaderService::File("Dropbox")),
+            .unwrap_or(UploaderService::File("ImgFish")),
         DataKind::Image => UploaderService::from_identifier(&destinations.image_file)
-            .unwrap_or(UploaderService::File("Dropbox")),
+            .unwrap_or(UploaderService::File("ImgFish")),
         DataKind::Text if destinations.text != "FileUploader" => UploaderService::from_identifier(&destinations.text)
-            .unwrap_or(UploaderService::File("Dropbox")),
+            .unwrap_or(UploaderService::File("ImgFish")),
         DataKind::Text => UploaderService::from_identifier(&destinations.text_file)
-            .unwrap_or(UploaderService::File("Dropbox")),
+            .unwrap_or(UploaderService::File("ImgFish")),
         DataKind::File => UploaderService::from_identifier(&destinations.file)
-            .unwrap_or(UploaderService::File("Dropbox")),
+            .unwrap_or(UploaderService::File("ImgFish")),
     }
 }
 
@@ -1141,85 +1056,21 @@ pub fn upload_resolved_with_secrets(
 ) -> UploadResult {
     match target {
         RouteTarget::BuiltIn(svc) => crate::upload_to_service(job, config, *svc, data, file_name, interaction),
-        RouteTarget::CustomUploader { index, destination_type, .. } => {
-            upload_custom_index(job, config, *index, *destination_type, data, file_name, interaction)
-        }
         RouteTarget::Instance { id, name, uploader } => {
             let Some(inst) = routes.instance_by_id(id) else {
                 return UploadResult::error(format!("Destination instance '{name}' ({id}) was removed."));
             };
-            let (instance_cfg, custom_idx) = match crate::instance_secrets::try_apply_instance_to_config_with_secrets(config, inst, secrets) {
+            let instance_cfg = match crate::instance_secrets::try_apply_instance_to_config_with_secrets(config, inst, secrets) {
                 Ok(applied) => applied,
-                // The pre-flight read the credentials a moment ago; if they cannot be read now, send nothing.
                 Err(e) => return UploadResult::error(format!("{e} Nothing was sent.")),
             };
-            // `try_apply_instance_to_config_with_secrets` refused a credential still encrypted by legacy ShareX, so
-            // nothing below (not even a token refresh) sends one.
-            let mut instance_cfg = instance_cfg;
-            let mut refresh_warning = None;
-            if let Some(store) = secrets {
-                match crate::instance_oauth::refresh_before_upload(job, store, inst, &mut instance_cfg) {
-                    Ok(report) => refresh_warning = report.warning,
-                    Err(e) => log::warn!("{e}"),
-                }
-            }
-            if let Some(idx) = custom_idx {
-                let dest_type = instance_cfg
-                    .custom_uploaders_list
-                    .get(idx)
-                    .map(|c| c.destination_type)
-                    .unwrap_or(CustomUploaderDestinationType::FileUploader);
-                return upload_custom_index(job, &instance_cfg, idx, dest_type, data, file_name, interaction);
-            }
             if let Some(svc) = UploaderService::from_identifier(uploader) {
-                let mut result = crate::upload_to_service(job, &instance_cfg, svc, data, file_name, interaction);
-                // A sealed instance's account is its own: its token lives in the secret store, where
-                // `refresh_before_upload` stored it, so nothing goes back to the built-in account (D267). An unsealed
-                // instance usually uploads with the built-in account's token, which goes back as for a built-in
-                // upload (#1799); the caller's compare-and-swap stores it only while the built-in account still holds
-                // the token the upload started from, so an unsealed instance's own token never reaches the file.
-                if inst.secret_ref.is_some() {
-                    result.refreshed_oauth = None;
-                }
-                if let Some(w) = refresh_warning {
-                    // A successful upload must stay a success (the CLI treats any error text as a failure and would
-                    // lose the URL), so the warning is only shown with an upload that failed anyway.
-                    if result.is_error() {
-                        result.errors.push(w);
-                    } else {
-                        log::warn!("{w}");
-                    }
-                }
-                result
+                crate::upload_to_service(job, &instance_cfg, svc, data, file_name, interaction)
             } else {
                 UploadResult::error(format!("Instance '{name}': unknown uploader '{uploader}'."))
             }
         }
     }
-}
-
-fn upload_custom_index(
-    job: &Job,
-    config: &UploadersConfig,
-    index: usize,
-    destination_type: CustomUploaderDestinationType,
-    data: Arc<[u8]>,
-    file_name: &str,
-    interaction: &Arc<dyn Interaction>,
-) -> UploadResult {
-    let kind = if destination_type.contains(CustomUploaderDestinationType::FileUploader) || destination_type.is_empty() {
-        CustomUploaderDestinationType::FileUploader
-    } else if destination_type.contains(CustomUploaderDestinationType::TextUploader) {
-        CustomUploaderDestinationType::TextUploader
-    } else {
-        CustomUploaderDestinationType::ImageUploader
-    };
-    let text_input = if kind == CustomUploaderDestinationType::TextUploader {
-        String::from_utf8_lossy(&data).into_owned()
-    } else {
-        String::new()
-    };
-    crate::services::custom(job, config, kind, index as i32, Some(data), file_name, &text_input, interaction)
 }
 
 /// Uploads `data` using the unified route resolver (`resolve_upload_route`).
@@ -1364,9 +1215,7 @@ pub fn upload_routed_for_task_with_secrets(
         }
     }
 
-    // FTP picks its account by the data type (`FTPSelectedImage`, `FTPSelectedText`, `FTPSelectedFile`).
-    let kind_config = crate::remote::config_for_kind(config, kind);
-    let mut result = upload_resolved_with_secrets(job, &kind_config, routes, secrets, &target, data, file_name, interaction);
+    let mut result = upload_resolved_with_secrets(job, config, routes, secrets, &target, data, file_name, interaction);
     if !result.errors.is_empty() {
         let host = target.display_name();
         let title = sharex_l10n::tr(sharex_l10n::main::WorkerTask_ErrorTitle).replace("{0}", &host);
@@ -1396,14 +1245,14 @@ fn offer_picker(
             crate::instance_validate::validate_target_config(config, routes, secrets, &t).is_ok()
         })
         .collect();
-    let prompt = crate::custom::InstancePickerPrompt {
+    let prompt = crate::interaction::InstancePickerPrompt {
         file_name: file_name.to_string(),
         route_label: res.route_name.clone().unwrap_or_default(),
         target_name: res.target.display_name(),
         reason: reason.to_string(),
         compatible_instances: usable
             .iter()
-            .map(|i| crate::custom::InstancePickerOption { id: i.id.clone(), name: i.name.clone(), uploader: i.uploader.clone() })
+            .map(|i| crate::interaction::InstancePickerOption { id: i.id.clone(), name: i.name.clone(), uploader: i.uploader.clone() })
             .collect(),
     };
     let chosen = interaction.pick_instance(&prompt)?;

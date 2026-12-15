@@ -63,14 +63,9 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), SecretError>;
 }
 
-/// Canonical secret key for an OAuth 2.0 account or destination instance.
-pub fn oauth2_secret_key(service: &str, instance_id: &str) -> String {
-    format!("oauth2:{service}:{instance_id}")
-}
-
-/// Canonical secret key for an OAuth 1.0a account or destination instance.
-pub fn oauth1_secret_key(service: &str, instance_id: &str) -> String {
-    format!("oauth1:{service}:{instance_id}")
+/// Formats a secret string without revealing its contents.
+pub(crate) fn redact_str(s: &str) -> &'static str {
+    if s.is_empty() { "" } else { "<redacted>" }
 }
 
 /// In-memory secret store for tests and `-sandbox` mode.

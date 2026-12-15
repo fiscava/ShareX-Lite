@@ -1,6 +1,6 @@
 [package]
 name = "sharex-uploaders"
-description = "ShareX's uploaders: custom uploaders, the built-in image, text and file uploaders and URL shorteners."
+description = "ShareX-Lite uploaders: Amazon S3 and img.fish, plus shared HTTP, proxy, routing and secret storage."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,23 +13,15 @@ serde_json.workspace = true
 anyhow.workspace = true
 log.workspace = true
 chrono.workspace = true
-uuid.workspace = true
-sha1.workspace = true
 sha2.workspace = true
 md-5.workspace = true
 ureq = { version = "2", features = ["socks-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1.0"
 mime_guess = "2"
-fancy-regex = "0.14"
 roxmltree = "0.20"
 base64 = "0.22"
 fastrand = "2"
-indexmap = { version = "2", features = ["serde"] }
-suppaftp = { version = "13", default-features = false, features = ["rustls-ring", "deprecated"] }
-russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa"] }
-russh-sftp = "=4.0.0"
-tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "io-util", "sync"] }
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

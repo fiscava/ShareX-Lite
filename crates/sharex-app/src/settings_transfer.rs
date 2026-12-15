@@ -6,7 +6,7 @@ use crate::state::AppState;
 use sharex_core::settings::transfer::{self, ImportPackage, TransferError};
 use sharex_core::settings::{self, ApplicationConfig, HotkeysConfig};
 use sharex_uploaders::instance_secrets::instance_secret_key;
-use sharex_uploaders::oauth::secrets::SecretStore;
+use sharex_uploaders::secrets::SecretStore;
 use sharex_uploaders::{FileTypeRouteTable, UploadersConfig};
 use std::path::{Path, PathBuf};
 
@@ -127,10 +127,7 @@ pub fn export_entries(state: &AppState) -> std::io::Result<Vec<(String, Vec<u8>)
     // As the file is saved: a value legacy ShareX stored encrypted stays encrypted unless the user changed it.
     let mut uploaders = state.uploaders.as_saved().map_err(json)?;
     uploaders.application_version = settings::SHAREX_VERSION.into();
-    let bytes = {
-        let _legacy = sharex_uploaders::oauth::legacy_file_guard();
-        serde_json::to_vec_pretty(&uploaders).map_err(json)?
-    };
+    let bytes = serde_json::to_vec_pretty(&uploaders).map_err(json)?;
     entries.push((transfer::UPLOADERS_CONFIG_NAME.to_string(), bytes));
     let mut hotkeys = state.hotkeys.clone();
     hotkeys.application_version = settings::SHAREX_VERSION.into();
@@ -330,11 +327,7 @@ pub fn apply_import(state: &mut AppState, prepared: PreparedImport, secrets: &dy
         sharex_core::settings::compat::hotkeys_config(&mut state.hotkeys, &state.config.application_version, upload_disabled);
     }
     if let Some((uploaders, _)) = uploaders {
-        // The refreshes the uploads that run at the same time share are kept: the uploads that are running keep
-        // the token they took (#1810).
-        let coordinator = state.uploaders.refresh_coordinator.clone();
         state.uploaders = uploaders;
-        state.uploaders.refresh_coordinator = coordinator;
         state.uploaders.backward_compatibility();
     }
     Ok(outcome)
@@ -414,7 +407,7 @@ pub fn reset(state: &mut AppState) -> Result<Outcome, TransferError> {
 mod tests {
     use super::*;
     use sharex_core::AppPaths;
-    use sharex_uploaders::oauth::secrets::MemorySecretStore;
+    use sharex_uploaders::secrets::MemorySecretStore;
     use sharex_uploaders::DestinationInstance;
 
     // `AppState::load` builds the platform secret store but never touches it; every call here that can use secrets is

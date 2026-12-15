@@ -37,7 +37,6 @@ sharex-session = { path = "crates/sharex-session" }
 sharex-record = { path = "crates/sharex-record" }
 sharex-tools = { path = "crates/sharex-tools" }
 sharex-image-effects = { path = "crates/sharex-image-effects" }
-sharex-onnx = { path = "crates/sharex-onnx" }
 sharex-photo-editor = { path = "crates/sharex-photo-editor" }
 sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }
 
@@ -48,9 +47,6 @@ tiny-skia = "0.11"
 webp = { version = "0.3.1", default-features = false }
 # QR code and barcode encoding and decoding (ZXing port), without its image stack.
 rxing = { version = "0.9.4", default-features = false, features = ["encoders", "decoders", "full_barcode_format_support", "multi_barcode_readers", "encoding_rs"] }
-# OCR and the Background remover: ONNX Runtime, Microsoft's shared library loaded on first use (`load-dynamic`), which
-# `sharex-onnx`'s build script puts next to the executables. Not pyke's static build: it needs AVX before `main` (#679).
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 resvg = "0.45"
 xcap = "0.9"
 # Boolean operations on Bézier paths (the Photo editor's path combine), and the path type its API takes and returns.

@@ -365,7 +365,7 @@ pub fn job_icon(job: HotkeyType) -> &'static str {
 /// `BuildToolsMenu`: the tool categories one after another.
 /// `BuildToolCategories`: the tools in their categories, for the Tools grid. Ids are the setting names ShareX keeps
 /// in `HiddenTools` (the names of the label strings). `hide` is `!_trayMenu`: OCR from the main window's grid hides it.
-fn tool_categories(cx: &App, hide: bool) -> Vec<ToolCategory> {
+fn tool_categories(cx: &App, _hide: bool) -> Vec<ToolCategory> {
     let hidden = &AppState::get(cx).config.hidden_tools;
     let tool = |id: &'static str, label: &'static str, icon: &'static str| ToolEntry {
         id,

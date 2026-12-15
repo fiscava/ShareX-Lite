@@ -10,7 +10,7 @@ use super::region_border::{
     match_layer_monitor, monitor_local_border_rect, paint_dashed_rect, BorderAccent, LayerMonitor,
     BORDER_PIXELS, GOLDENROD, RECORDING_RED,
 };
-use crate::actions_toolbar::{self, Rect};
+use crate::window_placement::{self, Rect};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context,
     CursorStyle, FocusHandle, FontWeight, InteractiveElement, IntoElement, MouseButton,
@@ -703,7 +703,7 @@ impl ScreenRecordWindow {
             px(geometry.window_height_logical),
         );
         let (bounds, display_id) =
-            actions_toolbar::placement(geometry.window_origin_px, logical_size, cx)
+            window_placement::placement(geometry.window_origin_px, logical_size, cx)
                 .unwrap_or_else(|| {
                     (
                         Bounds::new(
@@ -1034,7 +1034,7 @@ impl ScreenRecordWindow {
             // Where the window can be moved in points but has no desktop rectangle (macOS), it follows the region
             // dragged by the timer (#1632).
             let placed = sharex_ui::native::OWNER_RECT_IN_POINTS
-                .then(|| actions_toolbar::placement(self.geometry.window_origin_px, target, cx))
+                .then(|| window_placement::placement(self.geometry.window_origin_px, target, cx))
                 .flatten();
             // `placement` gives the display under the region's corner and the origin in its points; the window's own
             // bounds are in the points of the display holding most of it, so they are compared only on the same one.

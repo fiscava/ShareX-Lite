@@ -507,7 +507,7 @@ fn watch_first_frame(view: WeakEntity<NotificationWindow>, window: &Window) {
 pub fn tooltip_place(card: (f32, f32), button: (f32, f32), button_size: f32, size: (f32, f32), scale: f32) -> (f32, f32) {
     let room = (card.0 + 2.0 * SHADOW_MARGIN, card.1 + 2.0 * SHADOW_MARGIN);
     let anchor = (SHADOW_MARGIN + button.0, SHADOW_MARGIN + button.1, button_size, button_size);
-    let (x, y) = crate::actions_toolbar::tooltip_origin(anchor, size, (0.0, 0.0, room.0, room.1));
+    let (x, y) = crate::window_placement::tooltip_origin(anchor, size, (0.0, 0.0, room.0, room.1));
     ((x * scale).floor() / scale, (y * scale).floor() / scale)
 }
 
@@ -1063,15 +1063,8 @@ pub fn run_action(action: ToastClickAction, config: &NotificationConfig, cx: &mu
                 _ => {}
             }
         }
-        // `TaskHelpers.PinToScreen(image)` or `(filePath)`, with the default task settings.
-        ToastClickAction::PinToScreen => {
-            let task = AppState::get(cx).default_task_settings();
-            match (in_memory, file) {
-                (Some(image), _) => crate::pin_to_screen::pin_image((*image).clone(), &task, cx),
-                (None, Some(path)) => crate::pin_to_screen::pin_file(&path, &task, cx),
-                _ => {}
-            }
-        }
+        // Pin to screen is stripped in ShareX-Lite; kept as a no-op for legacy configs.
+        ToastClickAction::PinToScreen => {}
         // `ConfirmFileDelete`, then `FileHelpers.DeleteFile(filePath, sendToRecycleBin: true)`.
         ToastClickAction::DeleteFile => {
             if let Some(path) = file {

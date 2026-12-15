@@ -53,9 +53,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         HotkeyType::CustomRegion => capture(CaptureKind::CustomRegion, task, false, cx),
         HotkeyType::LastRegion => capture(CaptureKind::LastRegion, task, false, cx),
         HotkeyType::ScrollingCapture => crate::scrolling_capture_window::start_stop(task, cx),
-        HotkeyType::AutoCapture => crate::auto_capture_window::show(task, cx),
-        HotkeyType::StartAutoCapture => crate::auto_capture_window::start(task, cx),
-        HotkeyType::StopAutoCapture => crate::auto_capture_window::stop(cx),
+        HotkeyType::AutoCapture | HotkeyType::StartAutoCapture | HotkeyType::StopAutoCapture => {}
         HotkeyType::ScreenRecorder => crate::screen_recording::start_stop_recording(
             sharex_core::enums::ScreenRecordOutput::FFmpeg,
             sharex_core::enums::ScreenRecordStartMethod::Region,
@@ -152,17 +150,11 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
             Some(_) => {}
             None => crate::image_viewer::show_picker(cx),
         },
-        HotkeyType::PinToScreen => match file_path {
-            Some(ref path) => crate::pin_to_screen::pin_file(path, &task, cx),
-            None => crate::pin_to_screen::show_startup(task, cx),
-        },
-        HotkeyType::PinToScreenFromScreen => crate::pin_to_screen::pin_from_screen(task, cx),
-        HotkeyType::PinToScreenFromClipboard => crate::pin_to_screen::pin_from_clipboard(task, cx),
-        HotkeyType::PinToScreenFromFile => match file_path {
-            Some(ref path) => crate::pin_to_screen::pin_file(path, &task, cx),
-            None => crate::pin_to_screen::pin_from_file(task, cx),
-        },
-        HotkeyType::PinToScreenCloseAll => crate::pin_to_screen::close_all(cx),
+        HotkeyType::PinToScreen
+        | HotkeyType::PinToScreenFromScreen
+        | HotkeyType::PinToScreenFromClipboard
+        | HotkeyType::PinToScreenFromFile
+        | HotkeyType::PinToScreenCloseAll => {}
         HotkeyType::NetworkMonitor => {}
         HotkeyType::MonitorTest => {}
         HotkeyType::ClipboardViewer => {}
@@ -204,7 +196,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
             crate::notification::show_task_tip(&task.general(), tr(text), "ShareX", None, cx);
         }
         HotkeyType::ExitShareX => crate::force_close(cx),
-        HotkeyType::ToggleActionsToolbar => crate::actions_toolbar::toggle(cx),
+        HotkeyType::ToggleActionsToolbar => {}
         HotkeyType::ToggleTrayMenu => {
             let p = sharex_capture::cursor_position().or_else(sharex_ui::native::pointer_position).unwrap_or((0, 0));
             crate::tray_menu::show(p, cx);
@@ -251,10 +243,6 @@ pub fn execute_job_awaited(job: HotkeyType, done: JobDone, cx: &mut App) {
         HotkeyType::UploadText | HotkeyType::UploadURL | HotkeyType::ShortenURL => {
             log::info!("executing job: {}", job.name());
             crate::upload_dialogs::show_for_job(job, task, done, cx);
-        }
-        HotkeyType::PinToScreenFromScreen => {
-            log::info!("executing job: {}", job.name());
-            crate::pin_to_screen::pin_from_screen_until(task, Some(done), cx);
         }
         _ => execute_job(job, None, cx),
     }
@@ -986,15 +974,14 @@ fn editor_run_tasks(task: TaskSettings) -> sharex_editor::ImageAction {
 /// Print opens the Print window (`TaskHelpers.PrintImage`); it prints on Windows only.
 pub fn editor_services(task: &TaskSettings) -> sharex_editor::HostServices {
     let upload_task = task.clone();
-    let pin_task = task.clone();
     let region_task = task.clone();
     let fullscreen_task = task.clone();
     sharex_editor::HostServices {
         upload: Some(std::rc::Rc::new(move |image, cx| crate::upload_jobs::process_image_upload(image, upload_task.clone(), cx))),
-        pin: Some(std::rc::Rc::new(move |image, cx| crate::pin_to_screen::pin_image(image, &pin_task, cx))),
+        pin: None,
         capture_region: Some(std::rc::Rc::new(move |done, cx| capture_region_image(&region_task, done, cx))),
         capture_fullscreen: Some(std::rc::Rc::new(move |done, cx| capture_fullscreen_image(&fullscreen_task, done, cx))),
-        print: crate::sys::print::AVAILABLE.then(|| -> sharex_editor::ImageAction { std::rc::Rc::new(|image, cx| crate::print::print_image(std::sync::Arc::new(image), cx)) }),
+        print: None,
         copy: Some(std::rc::Rc::new(|image, _| {
             // `CopyImageOnUiThread`: ShareX's copy, with the clipboard settings.
             if let Err(e) = sharex_core::clipboard::copy_image(&image) {

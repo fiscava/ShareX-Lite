@@ -180,20 +180,18 @@ pub fn open_folder_with_file(path: &Path, cx: &mut App) {
     sharex_ui::message_box::with_existing_file(path, show_in_explorer, cx);
 }
 
-/// Runs a captured image's task (`UploadManager.RunImageTask`): the Quick task menu first when its task is on, which
-/// may replace this capture's tasks or drop the capture, then the After capture window when its task is on, which may
-/// change this capture's tasks and file name or drop the capture.
+/// Runs a captured image's task (`UploadManager.RunImageTask`): the After capture window when its task is on,
+/// which may change this capture's tasks and file name or drop the capture.
 pub fn run_capture_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
-    if task.after_capture_job.contains(AfterCaptureTasks::ShowQuickTaskMenu) {
-        crate::quick_task_menu::show(task, move |task, cx| run_after_quick_task_menu(image, metadata, task, cx), cx);
+    if task.after_capture_job.contains(AfterCaptureTasks::ShowAfterCaptureWindow) {
+        let image = Arc::new(image);
+        let shown = image.clone();
+        crate::after_capture_window::show(shown, metadata.clone(), task, move |task, name, cx| {
+            let image = Arc::try_unwrap(image).unwrap_or_else(|image| (*image).clone());
+            start_image_task(image, metadata, task, Some(name), cx);
+        }, cx);
         return;
     }
-    run_after_quick_task_menu(image, metadata, task, cx);
-}
-
-/// `RunImageTask(metadata, taskSettings, skipQuickTaskMenu: true, skipAfterCaptureWindow: true)`: the after capture
-/// tasks at once (Auto capture).
-pub fn run_capture_task_directly(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
     start_image_task(image, metadata, task, None, cx);
 }
 
@@ -207,27 +205,13 @@ pub(crate) fn auto_clear_clipboard(task: &TaskSettings) {
     }
 }
 
-/// The worker task of an image: past the Quick task menu and the After capture window, the clipboard is cleared when it
+/// The worker task of an image: past the After capture window, the clipboard is cleared when it
 /// uploads (`IsUploadJob`), then its after capture tasks run.
 fn start_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, file_name: Option<String>, cx: &mut App) {
     if task.after_capture_job.contains(AfterCaptureTasks::UploadImageToHost) {
         auto_clear_clipboard(&task);
     }
     run_image_task(image, metadata, task, file_name, cx);
-}
-
-/// `RunImageTask(metadata, taskSettings, skipQuickTaskMenu: true)`.
-fn run_after_quick_task_menu(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSettings, cx: &mut App) {
-    if task.after_capture_job.contains(AfterCaptureTasks::ShowAfterCaptureWindow) {
-        let image = Arc::new(image);
-        let shown = image.clone();
-        crate::after_capture_window::show(shown, metadata.clone(), task, move |task, name, cx| {
-            let image = Arc::try_unwrap(image).unwrap_or_else(|image| (*image).clone());
-            start_image_task(image, metadata, task, Some(name), cx);
-        }, cx);
-        return;
-    }
-    start_image_task(image, metadata, task, None, cx);
 }
 
 /// The editor in task mode (`AnnotateImageModern` with `taskMode`), with the Background panel open for Beautify image:
@@ -303,16 +287,6 @@ fn run_image_task(image: image::RgbaImage, metadata: TaskMetadata, task: TaskSet
         if let Err(e) = copy_image(&image) {
             log::error!("copying the image failed: {e:#}");
         }
-    }
-
-    // `TaskHelpers.PinToScreen(Image.Copy(), TaskSettings)`: the task's Pin to screen options, placed by `Placement`.
-    if jobs.contains(AfterCaptureTasks::PinToScreen) {
-        crate::pin_to_screen::pin_image((*image).clone(), &task, cx);
-    }
-
-    // `TaskHelpers.PrintImage(Image)`.
-    if jobs.contains(AfterCaptureTasks::SendImageToPrinter) {
-        crate::print::print_image(image.clone(), cx);
     }
 
     if !encodes_image(jobs) {

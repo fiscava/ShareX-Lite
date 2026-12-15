@@ -336,7 +336,6 @@ pub fn pages(cx: &App) -> Vec<Page> {
                         tray_action(m::ApplicationSettingsWindow_OnTrayIconDoubleLeftClickLabel, |c| c.tray_left_double_click_action, |c, v| c.tray_left_double_click_action = v, cx),
                         tray_action(m::ApplicationSettingsWindow_OnTrayIconLeftClickLabel, |c| c.tray_left_click_action, |c, v| c.tray_left_click_action = v, cx),
                         tray_action(m::ApplicationSettingsWindow_OnTrayIconMiddleClickLabel, |c| c.tray_middle_click_action, |c, v| c.tray_middle_click_action = v, cx),
-                        Row::button(tr(m::ApplicationSettingsWindow_EditQuickTaskMenu), |_, cx| crate::quick_task_menu_editor::open(cx)),
                     ],
                 )
                 // Most cards' `StackPanel Spacing` is 6; [`Card`]'s default is the 4 of the others.
@@ -574,25 +573,6 @@ pub fn pages(cx: &App) -> Vec<Page> {
             ],
         },
         Page {
-            id: "print",
-            level: 0,
-            icon: i::PRINTER,
-            title: tr(m::ApplicationSettingsWindow_Print).into(),
-            cards: vec![Card::untitled(vec![
-                other_check(m::ApplicationSettingsWindow_DontShowImagePrintSettingsDialog, "DontShowPrintSettingsDialog", false),
-                Row::button(tr(m::ApplicationSettingsWindow_ImagePrintSettings), show_image_print_settings),
-                Row::check(
-                    tr(m::ApplicationSettingsWindow_DontShowWindowsPrintDialog),
-                    |cx| !AppState::get(cx).config.other_bool("PrintSettings.ShowPrintDialog", true),
-                    |v, cx| AppState::get_mut(cx).config.set_other("PrintSettings.ShowPrintDialog", Value::Bool(!v)),
-                ),
-                // `DefaultPrinterOverrideVisible`: only while the Windows print dialog is skipped.
-                other_text(m::ApplicationSettingsWindow_DefaultPrinterOverrideLabel, "PrintSettings.DefaultPrinterOverride")
-                    .visible_when(|cx| !AppState::get(cx).config.other_bool("PrintSettings.ShowPrintDialog", true)),
-            ])
-            .spacing(6.0)],
-        },
-        Page {
             id: "proxy",
             level: 0,
             icon: i::NETWORK,
@@ -738,15 +718,6 @@ pub fn pages(cx: &App) -> Vec<Page> {
     pages
 }
 
-/// `ApplicationSettingsViewModel.ShowImagePrintSettings`: captures the active monitor and opens the Print window in
-/// preview-only mode as a modal dialog of Application settings.
-fn show_image_print_settings(window: &mut gpui::Window, cx: &mut App) {
-    let task = AppState::get(cx).config.default_task_settings.clone();
-    let Some(image) = crate::jobs::capture_active_monitor(&task) else { return };
-    let settings = crate::print::PrintSettings::load(&AppState::get(cx).config);
-    crate::print_window::show(std::sync::Arc::new(image), settings, true, Some(window.window_handle()), cx);
-}
-
 /// The open Application settings window: opening it again brings it to the front (`ApplicationSettingsIntegration.Show`).
 #[derive(Default)]
 struct OpenWindow(Option<gpui::WindowHandle<sharex_ui::settings::SettingsView>>);
@@ -761,12 +732,6 @@ fn select_first_page(cx: &mut App) {
             let _ = handle.update(cx, |view, _, cx| view.select("general", cx));
         }
     });
-}
-
-/// Reads the Integration page's states from the system again, after something other than the page changed them
-/// (moving the C# app's registrations here, #1764). The page reads them itself whenever the window opens.
-pub fn refresh_integration(cx: &mut App) {
-    integration::refresh(cx);
 }
 
 /// Opens the Application settings window; settings are saved when it closes.

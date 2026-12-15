@@ -38,8 +38,6 @@ use sharex_ui::text_undo::SetText as _;
 
 #[path = "task_settings_actions.rs"]
 mod actions;
-#[path = "task_settings_watch_folders.rs"]
-mod watch_folders_page;
 #[path = "task_settings_notification_buttons.rs"]
 mod notification_buttons;
 
@@ -2253,7 +2251,6 @@ fn pages(
     filters_editor: &Entity<UploaderFiltersEditorState>,
     ui: &Entity<TaskSettingsUiState>,
     actions: &Entity<actions::ActionsState>,
-    watch_folders: &Entity<watch_folders_page::WatchFoldersState>,
     notification_buttons: &Entity<notification_buttons::NotificationButtonsState>,
     cx: &App,
 ) -> Vec<Page> {
@@ -2281,7 +2278,6 @@ fn pages(
     pages.push(p.tools_page(ui));
     pages.push(child(p.image_editor_page()));
     pages.push(p.actions_page(actions));
-    pages.push(p.watch_folders_page(watch_folders));
     pages.push(p.advanced_page());
     for page in &mut pages {
         for card in &mut page.cards {
@@ -2305,17 +2301,14 @@ fn open(t: Target, cx: &mut App) {
     let ui_state = cx.new(|_| TaskSettingsUiState::new());
     let ui_for_pages = ui_state.clone();
     let actions_state = cx.new(|_| actions::ActionsState::new());
-    let watch_folders_state = cx.new(|_| watch_folders_page::WatchFoldersState::new());
     let notification_buttons_state = cx.new(|_| notification_buttons::NotificationButtonsState::new());
     // `BuildActionsPage` → `AddDefaultExternalPrograms`: the image programs found on this system join the list.
     actions::add_default_programs(t, cx);
     let opening = sharex_ui::settings::open_settings_window(
         &title,
-        move |cx| pages(t, &filters_editor, &ui_for_pages, &actions_state, &watch_folders_state, &notification_buttons_state, cx),
+        move |cx| pages(t, &filters_editor, &ui_for_pages, &actions_state, &notification_buttons_state, cx),
         |cx| {
             crate::main_window::refresh(cx);
-            // `UpdateWatchFolderState` and friends: watch what the settings ask for now.
-            crate::watch_folders::sync(cx);
             cx.refresh_windows();
         },
         cx,

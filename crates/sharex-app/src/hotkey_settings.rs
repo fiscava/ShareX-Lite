@@ -17,7 +17,7 @@ use sharex_core::{HotkeyCategory, HotkeyType};
 use sharex_icons::app as i;
 use sharex_l10n::{helpers as h, main as m, tr};
 use sharex_theme::Rgba8;
-use sharex_ui::controls::button_frame;
+use sharex_ui::controls::{button_frame, button_icon, button_text, ButtonContent};
 use sharex_ui::escape::{self, Escape};
 use sharex_ui::scroll_bar::ScrollBarExt;
 use sharex_ui::flyout::{dismiss_layer, FlyoutEntry, FlyoutMenu, Toggle};
@@ -145,7 +145,6 @@ pub fn open(cx: &mut App) {
 /// Closing the window, by its caption's close button or Escape: the hotkeys are registered again and saved.
 fn closing(_: &mut Window, cx: &mut App) -> bool {
     crate::hotkeys::register_all(cx);
-    crate::watch_folders::sync(cx);
     AppState::get_mut(cx).save();
     crate::main_window::refresh(cx);
     true
@@ -187,8 +186,6 @@ pub(crate) fn category_name(c: HotkeyCategory) -> &'static str {
 
 fn hotkeys_changed(cx: &mut App) {
     crate::hotkeys::register_all(cx);
-    // A hotkey's watch folders belong to it by its place in the list, which Remove, Duplicate and Move change.
-    crate::watch_folders::sync(cx);
     crate::main_window::refresh(cx);
 }
 
@@ -365,10 +362,22 @@ impl HotkeySettingsWindow {
     }
 
     fn toolbar_button(&self, id: &'static str, icon_key: &'static str, label: &'static str, enabled: bool, cx: &mut Context<Self>, action: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> gpui::Stateful<gpui::Div> {
-        // `Button.compact` (height 34, padding 9,4), `StackPanel Spacing="7"`: the Actions toolbar editor's button.
         let p = Theme::get(cx).palette.clone();
-        crate::actions_toolbar_editor::toolbar_button(id, icon_key, label, enabled, &p).when(enabled, |d| d.on_click(cx.listener(move |v, _, _, cx| action(v, cx))))
+        compact_toolbar_button(id, icon_key, label, enabled, &p).when(enabled, |d| d.on_click(cx.listener(move |v, _, _, cx| action(v, cx))))
     }
+}
+
+/// A `Button.compact` of a toolbar (height 34, padding 9,4) holding an icon and a `TextBlock` 7 apart.
+fn compact_toolbar_button(id: &'static str, icon_key: &'static str, label: &'static str, enabled: bool, p: &sharex_theme::Palette) -> gpui::Stateful<gpui::Div> {
+    let text = div().text_color(hsla(button_text(ButtonContent::TextBlock, enabled, p).rest)).child(sharex_ui::rounded_text::rounded_text(label));
+    let scale = sharex_ui::border::scale();
+    sharex_ui::a11y::name(button_frame(id, p, false, !enabled), label)
+        .h(px(sharex_ui::layout_round::round_up(34.0, scale)))
+        .px(px(sharex_ui::layout_round::round(9.0, scale)))
+        .py(px(4.0))
+        .flex()
+        .items_center()
+        .child(sharex_ui::fields::icon_label(7.0, |size| button_icon(icon_key, size, false, enabled, p), text))
 }
 
 impl Focusable for HotkeySettingsWindow {

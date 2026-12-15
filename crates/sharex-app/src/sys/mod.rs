@@ -175,14 +175,6 @@ pub mod shell;
 #[path = "shell_other.rs"]
 pub mod shell;
 
-/// The C# app's registrations that the first start offers to move to this app (#1764): Windows only.
-#[cfg(windows)]
-#[path = "csharp_registrations_windows.rs"]
-pub mod csharp_registrations;
-#[cfg(not(windows))]
-#[path = "csharp_registrations_other.rs"]
-pub mod csharp_registrations;
-
 /// Sending a file to the Recycle Bin or the trash (`FileHelpers.DeleteFile` with `sendToRecycleBin`).
 #[cfg(windows)]
 #[path = "recycle_windows.rs"]
@@ -198,17 +190,6 @@ pub mod sound;
 #[cfg(not(windows))]
 #[path = "sound_other.rs"]
 pub mod sound;
-
-/// Printing (`PrintHelper`): Windows, as in the reference, and macOS (D179).
-#[cfg(windows)]
-#[path = "print_windows.rs"]
-pub mod print;
-#[cfg(target_os = "macos")]
-#[path = "print_macos.rs"]
-pub mod print;
-#[cfg(not(any(windows, target_os = "macos")))]
-#[path = "print_other.rs"]
-pub mod print;
 
 // Plain logic, built and tested everywhere; only the Linux worker uses it.
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]

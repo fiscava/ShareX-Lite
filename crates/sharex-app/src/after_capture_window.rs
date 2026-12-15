@@ -440,14 +440,14 @@ fn cursor_screen_placement(window_size: gpui::Size<Pixels>, cx: &App) -> Option<
     if let Some(target) = sharex_ui::window_place::pointer_screen(cx) {
         return Some((sharex_ui::window_place::centered_on_screen(target, window_size, cx), target.display));
     }
-    let screens = crate::actions_toolbar::screens();
+    let screens = crate::window_placement::screens();
     let cursor = sharex_capture::cursor_position()?;
-    let screen = crate::actions_toolbar::screen_at(&screens, cursor)?;
+    let screen = crate::window_placement::screen_at(&screens, cursor)?;
     let (w, h) = ((f32::from(window_size.width) * screen.scale).round() as i32, (f32::from(window_size.height) * screen.scale).round() as i32);
     let work = screen.work;
     let origin = (work.x + (work.width - w).max(0) / 2, work.y + (work.height - h).max(0) / 2);
     // The display there, then the window centred on it where the reference centres it (its frame, the half pixel dropped).
-    let (bounds, display_id) = crate::actions_toolbar::placement(origin, window_size, cx)?;
+    let (bounds, display_id) = crate::window_placement::placement(origin, window_size, cx)?;
     Some((display_id.map_or(bounds, |id| sharex_ui::window_place::centered(Some(id), window_size, cx)), display_id))
 }
 

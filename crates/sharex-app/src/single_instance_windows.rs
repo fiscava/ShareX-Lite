@@ -23,18 +23,14 @@ fn windows() -> Vec<Opener> {
         ("hotkey settings", crate::hotkey_settings::open),
         ("application settings", crate::app_settings::open),
         ("destination settings", crate::destination_settings::open),
-        ("quick task menu editor", crate::quick_task_menu_editor::open),
         ("main window", |cx| {
             let _ = crate::main_window::open(cx);
         }),
         // The tray icon's click, the Open ShareX entry, its hotkey and a second launch all come here.
         ("main window, shown", crate::main_window::activate),
         ("drag and drop upload", |cx| crate::drag_drop_upload::show(None, cx)),
-        ("auto capture", |cx| crate::auto_capture_window::show(TaskSettings::default(), cx)),
         ("scrolling capture", |cx| crate::scrolling_capture_window::start_stop(TaskSettings::default(), cx)),
         ("clipboard upload", |cx| crate::upload_dialogs::show_clipboard_upload(TaskSettings::default(), cx)),
-        ("actions toolbar", crate::actions_toolbar::show),
-        ("actions toolbar editor", |cx| crate::actions_toolbar_editor::open(None, None, |_| {}, cx)),
         ("response window", |cx| crate::response_window::show(sharex_uploaders::UploadResult::default(), cx)),
     ];
     #[cfg(feature = "routes-ui")]

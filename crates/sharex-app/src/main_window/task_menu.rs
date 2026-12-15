@@ -153,7 +153,6 @@ pub(super) enum Command {
     Download,
     EditImage,
     BeautifyImage,
-    PinToScreen,
     DeleteItem,
     DeleteFile,
     DeleteRemotely,
@@ -293,7 +292,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle && s.file_url, keyed(Command::Download, tr(m::MainWindow_DownloadSelectedUrl), i::DOWNLOAD, "Ctrl+D"));
     add(idle && s.image_file, keyed(Command::EditImage, tr(m::MainWindow_EditImage), i::IMAGE_EDITOR, "Ctrl+E"));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
-    add(idle && s.image_file, keyed(Command::PinToScreen, tr(m::MainWindow_PinToScreen), i::PIN, "Ctrl+P"));
     add(
         idle && !input.external_actions.is_empty(),
         menu(Submenu::RunAction, tr(m::MainWindow_RunAction), i::PLAY, input.external_actions.iter().map(|(index, name)| item(Command::RunAction(*index), name.clone(), i::PLAY)).collect()),
@@ -432,7 +430,6 @@ pub(super) fn shortcut(key: &str, ctrl: bool, shift: bool, alt: bool) -> Option<
         "u" if ctrl => Command::Upload,
         "d" if ctrl => Command::Download,
         "e" if ctrl => Command::EditImage,
-        "p" if ctrl => Command::PinToScreen,
         "delete" if shift => Command::DeleteFile,
         "delete" => Command::DeleteItem,
         _ => return None,
@@ -863,12 +860,6 @@ impl MainWindow {
                     crate::jobs::open_image_beautifier(Some(file(t)), task, cx);
                 }
             }
-            Command::PinToScreen => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::pin_to_screen::pin_file(&file(t), &task, cx);
-                }
-            }
             Command::DeleteItem => remove_tasks(&ids, cx),
             Command::DeleteFile => self.delete_files(tasks, window, cx),
             Command::ShowResponse => {
@@ -1248,7 +1239,7 @@ mod tests {
         assert_eq!(
             shape(&nodes),
             [
-                "Open>", "Copy>", "Upload", "Download", "EditImage", "BeautifyImage", "PinToScreen", "DeleteItem",
+                "Open>", "Copy>", "Upload", "Download", "EditImage", "BeautifyImage", "DeleteItem",
                 "DeleteFile", "ShowResponse", "-", "ClearTasks", "SwitchView",
             ]
         );
@@ -1362,7 +1353,6 @@ mod tests {
         assert_eq!(shortcut("u", true, false, false), Some(Command::Upload));
         assert_eq!(shortcut("d", true, false, false), Some(Command::Download));
         assert_eq!(shortcut("e", true, false, false), Some(Command::EditImage));
-        assert_eq!(shortcut("p", true, false, false), Some(Command::PinToScreen));
         assert_eq!(shortcut("delete", false, true, false), Some(Command::DeleteFile));
         assert_eq!(shortcut("delete", false, false, false), Some(Command::DeleteItem));
         // Ctrl+V with any other modifier too, as the reference checks only Ctrl; V alone does nothing.

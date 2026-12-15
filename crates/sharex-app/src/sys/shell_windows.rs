@@ -21,9 +21,6 @@ use windows_sys::Win32::System::Registry::{
 /// The options exist on Windows.
 pub const AVAILABLE: bool = true;
 
-/// The native messaging host is registered in the registry, not with manifest files.
-pub const NATIVE_MESSAGING: Option<crate::integration::native_messaging::Layout> = None;
-
 fn check(status: WIN32_ERROR) -> std::io::Result<()> {
     if status == ERROR_SUCCESS { Ok(()) } else { Err(std::io::Error::from_raw_os_error(status as i32)) }
 }
@@ -167,7 +164,7 @@ pub fn create_shortcut(shortcut: &Path, target: &Path, arguments: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::integration::{browser_entry, file_type_entry, is_registered, Browser, set_registered, shell_menu_entry, AppLocation, FileType, ShellMenu};
+    use crate::integration::{file_type_entry, is_registered, set_registered, shell_menu_entry, AppLocation, FileType, ShellMenu};
 
     /// A throwaway key of its own directly under `HKEY_CURRENT_USER\Software`, deleted with everything in it when
     /// dropped. There is no shared parent key: the tests run in parallel, here and in other checkouts on the same
@@ -240,8 +237,6 @@ mod tests {
             shell_menu_entry(ShellMenu::PhotoEditor, &app, "Edit with ShareX Photo editor"),
             file_type_entry(FileType::CustomUploader, &app),
             file_type_entry(FileType::ImageEffect, &app),
-            browser_entry(Browser::Chrome, Path::new(r"C:\Program Files\ShareX\host-manifest-chrome.json")),
-            browser_entry(Browser::Firefox, Path::new(r"C:\Program Files\ShareX\host-manifest-firefox.json")),
         ] {
             set_registered(&mut t.0, &entry, true).unwrap();
             assert!(is_registered(&t.0, &entry));

@@ -420,7 +420,6 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
     opening.when_open(opened, cx, |opened, cx| match opened {
         Ok(handle) => {
             drop::register(handle, cx);
-            crate::icon_pack_prompt::main_window_opened(cx);
         }
         Err(e) => log::error!("opening the main window failed: {e:#}"),
     });

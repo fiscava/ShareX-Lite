@@ -1158,20 +1158,6 @@ fn finish_recording_handoff(
     task: TaskSettings,
     cx: &mut App,
 ) {
-    if task
-        .after_capture_job
-        .contains(AfterCaptureTasks::ShowQuickTaskMenu)
-    {
-        // Release active recording lock before the quick task menu opens, since cancelling
-        // that popup menu does not invoke its continuation callback.
-        cx.default_global::<ScreenRecordGlobal>().phase = ActivePhase::Idle;
-        crate::quick_task_menu::show(
-            task,
-            move |task, cx| finish_after_quick_task_menu(path, metadata, task, cx),
-            cx,
-        );
-        return;
-    }
     finish_after_quick_task_menu(path, metadata, task, cx);
 }
 

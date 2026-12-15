@@ -165,7 +165,7 @@ pub(crate) fn desktop_screen_from_monitors(
     monitors: &[sharex_capture::MonitorInfo],
     work_areas: &[(crate::sys::DesktopRect, crate::sys::DesktopRect)],
     point: (i32, i32),
-) -> Option<(crate::actions_toolbar::Rect, f32)> {
+) -> Option<(crate::window_placement::Rect, f32)> {
     let mon = monitors
         .iter()
         .find(|m| m.bounds.contains(point.0, point.1))
@@ -181,17 +181,17 @@ pub(crate) fn desktop_screen_from_monitors(
         .iter()
         .find(|(b, _)| *b == bounds)
         .map_or_else(
-            || crate::actions_toolbar::Rect::new(bounds.0, bounds.1, bounds.2, bounds.3),
-            |(_, w)| crate::actions_toolbar::Rect::new(w.0, w.1, w.2, w.3),
+            || crate::window_placement::Rect::new(bounds.0, bounds.1, bounds.2, bounds.3),
+            |(_, w)| crate::window_placement::Rect::new(w.0, w.1, w.2, w.3),
         );
     Some((work, mon.pixels_per_point().max(0.5)))
 }
 
 /// Returns the monitor work area and desktop-pixels-per-point scale at `point`.
 ///
-/// Matches [`crate::actions_toolbar::placement`], including on mixed-scale macOS and Wayland
+/// Matches [`crate::window_placement::placement`], including on mixed-scale macOS and Wayland
 /// desktops where all monitors share the largest output scale's pixel grid.
-pub(crate) fn desktop_screen_at(point: (i32, i32)) -> Option<(crate::actions_toolbar::Rect, f32)> {
+pub(crate) fn desktop_screen_at(point: (i32, i32)) -> Option<(crate::window_placement::Rect, f32)> {
     let work_areas = crate::sys::monitor_work_areas();
     let monitors = sharex_region::overlay::gpui_monitors().ok()?;
     desktop_screen_from_monitors(&monitors, &work_areas, point)
@@ -341,7 +341,7 @@ impl RegionOutlineWindow {
         let (frame_x, frame_y, frame_w, frame_h) = outline_frame(region, scale);
         let logical_size = size(px(frame_w as f32 / scale), px(frame_h as f32 / scale));
         let (bounds, display_id) =
-            crate::actions_toolbar::placement((frame_x, frame_y), logical_size, cx)
+            crate::window_placement::placement((frame_x, frame_y), logical_size, cx)
                 .unwrap_or_else(|| {
                     (
                         Bounds::new(point(px(frame_x as f32), px(frame_y as f32)), logical_size),
@@ -558,7 +558,7 @@ mod tests {
         assert_eq!(scale_primary, 2.0);
         assert_eq!(
             work_primary,
-            crate::actions_toolbar::Rect::new(0, 0, 3840, 2160)
+            crate::window_placement::Rect::new(0, 0, 3840, 2160)
         );
 
         let (work_secondary, scale_secondary) =
@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(scale_secondary, 2.0);
         assert_eq!(
             work_secondary,
-            crate::actions_toolbar::Rect::new(3840, 0, 3840, 2160)
+            crate::window_placement::Rect::new(3840, 0, 3840, 2160)
         );
     }
 }

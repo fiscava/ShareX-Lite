@@ -7,7 +7,7 @@ use gpui::App;
 pub(crate) fn target_screen(cx: &mut App) -> Option<sharex_ui::window_place::TargetScreen> {
     crate::main_window::visible_screen(cx).or_else(|| sharex_ui::window_place::pointer_screen(cx)).or_else(|| {
         let cursor = sharex_capture::cursor_position()?;
-        let display = crate::actions_toolbar::placement(cursor, gpui::size(gpui::px(1.0), gpui::px(1.0)), cx).and_then(|(_, display)| display)?;
+        let display = crate::window_placement::placement(cursor, gpui::size(gpui::px(1.0), gpui::px(1.0)), cx).and_then(|(_, display)| display)?;
         Some(sharex_ui::window_place::TargetScreen { display: Some(display), monitor: None })
     })
 }

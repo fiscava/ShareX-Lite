@@ -5,11 +5,8 @@ pub mod about_window;
 pub mod before_upload_window;
 pub mod after_capture_window;
 pub mod after_upload_window;
-pub mod actions_toolbar;
-pub mod actions_toolbar_editor;
 mod app_icon;
 pub mod app_settings;
-pub mod csharp_takeover;
 pub mod debug_log_window;
 pub mod destination_form;
 pub mod destination_menu_model;
@@ -32,9 +29,7 @@ pub mod file_exist_window;
 pub mod hotkey_settings;
 pub mod hotkey_snippets;
 pub mod hotkeys;
-pub mod icon_pack_prompt;
 mod idle_trim;
-pub mod auto_capture_window;
 pub mod image_preview;
 pub mod image_viewer;
 pub mod integration;
@@ -44,15 +39,11 @@ pub mod menus;
 pub mod message_box;
 pub mod migration_report;
 pub mod notification;
-pub mod pin_to_screen;
 pub mod recent_tasks;
 pub(crate) mod editor_window;
-pub mod pin_to_screen_options;
 pub mod picker_types;
 pub(crate) mod platform;
 pub(crate) mod progress_ui;
-pub mod quick_task_menu;
-pub mod quick_task_menu_editor;
 pub mod response_window;
 pub mod screen_recording;
 pub mod scrolling_capture_window;
@@ -64,8 +55,6 @@ pub use startup_log::process_started;
 mod tool_style;
 #[cfg(test)]
 mod test_support;
-pub mod print;
-pub mod print_window;
 pub mod sound;
 pub mod state;
 mod sys;
@@ -77,8 +66,8 @@ pub mod upload_confirmation_window;
 pub mod upload_dialogs;
 pub mod upload_info;
 pub mod upload_jobs;
-pub mod watch_folders;
 pub(crate) mod window_drag;
+pub(crate) mod window_placement;
 pub mod tray;
 #[cfg(test)]
 mod single_instance_windows;
@@ -123,8 +112,6 @@ pub struct StartOptions {
     pub workflows: Vec<String>,
     /// `-ImageEffect <file.sxie>`: `.sxie` files passed on the command line.
     pub image_effects: Vec<PathBuf>,
-    /// `-NativeMessagingInput <file.json>`: `.json` native messaging files to process.
-    pub native_messaging_inputs: Vec<PathBuf>,
     /// A job to run right away (`-RectangleRegion`, `-PrintScreen`, ...).
     pub job: Option<HotkeyType>,
     /// Jobs with optional existing file path parameters (`-<HotkeyType> [filePath]`).
@@ -133,67 +120,6 @@ pub struct StartOptions {
     pub files: Vec<PathBuf>,
     /// Valid positional HTTP/HTTPS URLs to download and upload.
     pub urls: Vec<String>,
-}
-
-/// Browser extension native messaging action (`NativeMessagingAction`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum NativeMessagingAction {
-    #[default]
-    None,
-    UploadImage,
-    UploadVideo,
-    UploadAudio,
-    UploadText,
-    ShortenURL,
-}
-
-impl NativeMessagingAction {
-    fn from_value(v: &serde_json::Value) -> Self {
-        match v {
-            serde_json::Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
-                "uploadimage" => Self::UploadImage,
-                "uploadvideo" => Self::UploadVideo,
-                "uploadaudio" => Self::UploadAudio,
-                "uploadtext" => Self::UploadText,
-                "shortenurl" => Self::ShortenURL,
-                _ => Self::None,
-            },
-            serde_json::Value::Number(n) => match n.as_u64() {
-                Some(1) => Self::UploadImage,
-                Some(2) => Self::UploadVideo,
-                Some(3) => Self::UploadAudio,
-                Some(4) => Self::UploadText,
-                Some(5) => Self::ShortenURL,
-                _ => Self::None,
-            },
-            _ => Self::None,
-        }
-    }
-}
-
-/// Payload deserialized from `-NativeMessagingInput <file.json>` (`NativeMessagingInput`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NativeMessagingInput {
-    pub action: NativeMessagingAction,
-    pub url: String,
-    pub text: String,
-    pub title: String,
-}
-
-impl NativeMessagingInput {
-    pub fn from_json(text: &str) -> anyhow::Result<Self> {
-        let v: serde_json::Value = serde_json::from_str(sharex_core::settings::strip_bom(&text))?;
-        let obj = v.as_object().ok_or_else(|| anyhow::anyhow!("NativeMessagingInput must be a JSON object"))?;
-        let field = |name: &str| obj.get(name).or_else(|| obj.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v));
-        let get_str = |name: &str| field(name).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        let action = field("Action").map(NativeMessagingAction::from_value).unwrap_or_default();
-        Ok(Self {
-            action,
-            url: get_str("URL"),
-            text: get_str("Text"),
-            title: get_str("Title"),
-        })
-    }
 }
 
 fn is_parameterless_startup_flag(name: &str) -> bool {
@@ -288,10 +214,6 @@ impl StartOptions {
                 } else if cmd.check_command("ImageEffect") {
                     if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "sxie")) {
                         o.image_effects.push(PathBuf::from(p));
-                    }
-                } else if cmd.check_command("NativeMessagingInput") {
-                    if let Some(p) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "json")) {
-                        o.native_messaging_inputs.push(PathBuf::from(p));
                     }
                 } else if let Some(job) = HotkeyType::from_name(&cmd.command).filter(|j| *j != HotkeyType::None) {
                     match cmd.parameter.as_deref().filter(|s| !s.is_empty()) {
@@ -409,96 +331,6 @@ fn check_cli_workflow(cmd: &CliCommand, cx: &mut App) -> bool {
     true
 }
 
-/// What a browser extension message starts (`TaskHelpers.HandleNativeMessagingInput`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum NativeMessagingJob {
-    /// A `data:` image is uploaded as an image; any other URL is downloaded (processed as an image with
-    /// `ProcessImagesDuringExtensionUpload`) and uploaded.
-    UploadImage(String),
-    /// `UploadManager.DownloadAndUploadFile`.
-    DownloadAndUpload(String),
-    /// `UploadManager.UploadText`.
-    UploadText(String),
-    /// `UploadManager.ShortenURL`.
-    ShortenUrl(String),
-}
-
-fn native_messaging_job(input: NativeMessagingInput) -> Option<NativeMessagingJob> {
-    let url = Some(input.url).filter(|u| !u.is_empty());
-    let text = Some(input.text).filter(|t| !t.is_empty());
-    match input.action {
-        NativeMessagingAction::UploadImage => url.map(NativeMessagingJob::UploadImage),
-        NativeMessagingAction::UploadVideo | NativeMessagingAction::UploadAudio => url.map(NativeMessagingJob::DownloadAndUpload),
-        NativeMessagingAction::UploadText => text.map(NativeMessagingJob::UploadText),
-        NativeMessagingAction::ShortenURL => url.map(NativeMessagingJob::ShortenUrl),
-        // Older extensions send no action: a URL, else the text.
-        NativeMessagingAction::None => url.map(NativeMessagingJob::DownloadAndUpload).or(text.map(NativeMessagingJob::UploadText)),
-    }
-}
-
-fn dispatch_native_messaging_input(input: NativeMessagingInput, task: TaskSettings, cx: &mut App) {
-    match native_messaging_job(input) {
-        Some(NativeMessagingJob::UploadImage(url)) => upload_jobs::upload_data_url_or_download_image(url, task, cx),
-        Some(NativeMessagingJob::DownloadAndUpload(url)) => upload_jobs::download_and_upload_url(url, task, cx),
-        Some(NativeMessagingJob::UploadText(text)) => upload_jobs::upload_text(text, task, false, cx),
-        Some(NativeMessagingJob::ShortenUrl(_)) | None => {}
-    }
-}
-
-/// The start of the name of the file the browser host writes each message to
-/// (`sharex-native-messaging-<pid>-<time in hex>-<attempt>.json` in the temp folder, `create_unique` in
-/// `sharex-native-messaging-host/src/host.rs`). The host is a small executable with no dependencies, so the two keep
-/// this name each on their own: a change to one is a change to both.
-const HOST_MESSAGE_FILE_PREFIX: &str = "sharex-native-messaging-";
-
-/// Whether `path` is a message file the browser host wrote: named as the host names it, directly in `temp_dir`. Only
-/// such a file is deleted once read, so `-NativeMessagingInput` given any other path (by hand, or by another program
-/// that starts ShareX) reads it and leaves it where it is.
-fn is_host_message_file(path: &Path, temp_dir: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
-    let Some(parts) = name.strip_prefix(HOST_MESSAGE_FILE_PREFIX).and_then(|rest| rest.strip_suffix(".json")) else {
-        return false;
-    };
-    let parts: Vec<&str> = parts.split('-').collect();
-    let named_by_host = match parts.as_slice() {
-        [pid, time, attempt] => {
-            let digits = |s: &str, radix: u32| !s.is_empty() && s.chars().all(|c| c.is_digit(radix));
-            digits(pid, 10) && digits(time, 16) && digits(attempt, 10)
-        }
-        _ => false,
-    };
-    if !named_by_host {
-        return false;
-    }
-    // Compared once both are resolved, so a `..`, a link or a short (8.3) name in either path doesn't tell them apart.
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    match (std::fs::canonicalize(parent), std::fs::canonicalize(temp_dir)) {
-        (Ok(parent), Ok(temp)) => parent == temp,
-        _ => false,
-    }
-}
-
-fn check_native_messaging_input(cmd: &CliCommand, task: TaskSettings, cx: &mut App) -> bool {
-    if !cmd.check_command("NativeMessagingInput") {
-        return false;
-    }
-    if let Some(raw) = cmd.parameter.as_deref().filter(|s| has_extension_ignore_case(s, "json")) {
-        if let Some(path) = resolve_cli_file_path(raw) {
-            let content = std::fs::read_to_string(&path);
-            if is_host_message_file(&path, &std::env::temp_dir()) {
-                let _ = std::fs::remove_file(&path);
-            }
-            match content.map_err(anyhow::Error::from).and_then(|s| NativeMessagingInput::from_json(&s)) {
-                Ok(input) => dispatch_native_messaging_input(input, task, cx),
-                Err(e) => log::error!("reading native messaging input {} failed: {e:#}", path.display()),
-            }
-        } else {
-            log::warn!("native messaging input file not found: {raw}");
-        }
-    }
-    true
-}
-
 /// Runs parsed CLI commands and positional file/folder/URL uploads (`ShareXCLIManager.UseCommandLineArgs`).
 fn use_command_line_args(options: &StartOptions, cx: &mut App) {
     if options.commands.is_empty() {
@@ -527,13 +359,7 @@ fn use_command_line_args(options: &StartOptions, cx: &mut App) {
 
     for cmd in &options.commands {
         if cmd.is_command {
-            let handled = check_cli_hotkey(cmd, cx)
-                || check_cli_workflow(cmd, cx);
-            if !handled && cmd.check_command("NativeMessagingInput") {
-                // `CheckNativeMessagingInput` passes no task settings, so `-task` does not apply: always the defaults.
-                let task = AppState::get(cx).default_task_settings();
-                check_native_messaging_input(cmd, task, cx);
-            }
+            let _ = check_cli_hotkey(cmd, cx) || check_cli_workflow(cmd, cx);
             continue;
         }
 
@@ -678,18 +504,8 @@ fn start(options: StartOptions, silent: bool, cx: &mut App) {
     {
         log::error!("opening the main window failed: {e:#}");
     }
-    icon_pack_prompt::show_once_with_main_window(cx);
-    // `Program.StartApplicationAsync`: after the main window and the icon pack prompt, before the command line runs.
     startup_log::write_startup_time();
-    // The first start offers once to move the C# app's startup entry, Send To, Explorer menus and browser host here
-    // (#1764), after the main window opened so the question shows over it.
-    cx.defer(csharp_takeover::offer_once);
-    // `UpdateWatchFolders`.
-    watch_folders::start(cx);
     use_command_line_args(&options, cx);
-    if AppState::get(cx).config.actions_toolbar_run_at_startup {
-        actions_toolbar::show(cx);
-    }
     // Windows: the memory ShareX doesn't use is given back once it waits in the tray.
     idle_trim::init(cx);
     // From here on a second launch's arguments run in this instance (`SingleInstanceCommandRouter.MarkReady`).
@@ -1046,7 +862,7 @@ Do you want to abort the active screen recording?");
     }
 
     #[test]
-    fn parse_task_workflow_custom_uploader_image_effect_and_native_messaging() {
+    fn parse_task_workflow_and_image_effect() {
         let opts = StartOptions::parse(vec![
             "-task".into(),
             "S3 Upload".into(),
@@ -1060,14 +876,11 @@ Do you want to abort the active screen recording?");
             "not_sxcu.json".into(),
             "-ImageEffect".into(),
             "blur.sxie".into(),
-            "-NativeMessagingInput".into(),
-            "payload.JSON".into(),
         ]);
 
         assert_eq!(opts.task.as_deref(), Some("S3 Upload"));
         assert_eq!(opts.workflows, vec!["Capture Region".to_string()]);
         assert_eq!(opts.image_effects, vec![PathBuf::from("blur.sxie")]);
-        assert_eq!(opts.native_messaging_inputs, vec![PathBuf::from("payload.JSON")]);
     }
 
     #[test]
@@ -1154,77 +967,6 @@ Do you want to abort the active screen recording?");
         assert_eq!(wf.image_destination, "AmazonS3");
 
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn each_extension_message_starts_the_csharp_job() {
-        use NativeMessagingJob as J;
-        let job = |json: &str| native_messaging_job(NativeMessagingInput::from_json(json).unwrap());
-        assert_eq!(job(r#"{"Action":1,"URL":"data:image/png;base64,AAAA"}"#), Some(J::UploadImage("data:image/png;base64,AAAA".into())));
-        assert_eq!(job(r#"{"Action":2,"URL":"https://example.com/v.mp4"}"#), Some(J::DownloadAndUpload("https://example.com/v.mp4".into())));
-        assert_eq!(job(r#"{"Action":3,"URL":"https://example.com/a.mp3"}"#), Some(J::DownloadAndUpload("https://example.com/a.mp3".into())));
-        assert_eq!(job(r#"{"Action":4,"Text":"hello","URL":"https://example.com"}"#), Some(J::UploadText("hello".into())));
-        assert_eq!(job(r#"{"Action":5,"URL":"https://example.com/long"}"#), Some(J::ShortenUrl("https://example.com/long".into())));
-        // No action (older extensions): the URL first, else the text.
-        assert_eq!(job(r#"{"URL":"https://example.com/p.png","Text":"t"}"#), Some(J::DownloadAndUpload("https://example.com/p.png".into())));
-        assert_eq!(job(r#"{"Text":"only text"}"#), Some(J::UploadText("only text".into())));
-        // An action without the field it needs starts nothing.
-        assert_eq!(job(r#"{"Action":1,"Text":"t"}"#), None);
-        assert_eq!(job(r#"{"Action":4,"URL":"https://example.com"}"#), None);
-        assert_eq!(job(r#"{"Action":5}"#), None);
-        assert_eq!(job("{}"), None);
-        // The host's file starts with a byte order mark.
-        assert_eq!(job("\u{feff}{\"Action\":4,\"Text\":\"x\"}"), Some(J::UploadText("x".into())));
-    }
-
-    #[test]
-    fn only_the_browser_hosts_own_message_files_are_deleted() {
-        let temp = temp_dir("native-messaging");
-        let other = temp_dir("native-messaging-other");
-        let host_file = |dir: &Path, name: &str| {
-            let path = dir.join(name);
-            std::fs::write(&path, "{}").unwrap();
-            path
-        };
-        assert!(is_host_message_file(&host_file(&temp, "sharex-native-messaging-4242-18a2b3c4d5e6f-0.json"), &temp));
-        assert!(is_host_message_file(&host_file(&temp, "sharex-native-messaging-1-0-99.json"), &temp));
-        // The same file reached through `..` is still the temp folder's.
-        assert!(is_host_message_file(&other.join("..").join(temp.file_name().unwrap()).join("sharex-native-messaging-1-0-99.json"), &temp));
-        // The host's name in another folder, or in a folder below the temp folder.
-        assert!(!is_host_message_file(&host_file(&other, "sharex-native-messaging-4242-18a2b3c4d5e6f-0.json"), &temp));
-        let below = temp.join("below");
-        std::fs::create_dir_all(&below).unwrap();
-        assert!(!is_host_message_file(&host_file(&below, "sharex-native-messaging-1-0-0.json"), &temp));
-        // Other names in the temp folder.
-        for name in ["input.json", "sharex-native-messaging-.json", "sharex-native-messaging-1-0.json", "sharex-native-messaging-1-xyz-0.json", "sharex-native-messaging-1-0-0-0.json", "sharex-native-messaging-1-0-0.json.json", "sharex-native-messaging-1-0-0.txt"] {
-            assert!(!is_host_message_file(&host_file(&temp, name), &temp), "{name}");
-        }
-        let _ = std::fs::remove_dir_all(&temp);
-        let _ = std::fs::remove_dir_all(&other);
-    }
-
-    #[test]
-    fn parse_native_messaging_input_variants() {
-        let str_action = NativeMessagingInput::from_json(
-            r#"{"Action":"UploadImage","URL":"https://example.com/a.png","Text":null,"Title":"Pic"}"#,
-        )
-        .unwrap();
-        assert_eq!(str_action.action, NativeMessagingAction::UploadImage);
-        assert_eq!(str_action.url, "https://example.com/a.png");
-        assert_eq!(str_action.text, "");
-        assert_eq!(str_action.title, "Pic");
-
-        let num_action = NativeMessagingInput::from_json(
-            "\u{feff}{\"Action\":4,\"Text\":\"hello world\"}",
-        )
-        .unwrap();
-        assert_eq!(num_action.action, NativeMessagingAction::UploadText);
-        assert_eq!(num_action.text, "hello world");
-        assert_eq!(num_action.url, "");
-
-        let shorten = NativeMessagingInput::from_json(r#"{"Action":"shortenurl","URL":"https://example.com"}"#).unwrap();
-        assert_eq!(shorten.action, NativeMessagingAction::ShortenURL);
-        assert_eq!(shorten.url, "https://example.com");
     }
 
     #[test]

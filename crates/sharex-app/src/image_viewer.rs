@@ -78,12 +78,12 @@ struct Screen {
 }
 
 fn active_screen(cx: &App) -> Screen {
-    let screens = crate::actions_toolbar::screens();
+    let screens = crate::window_placement::screens();
     let cursor = sharex_capture::cursor_position().unwrap_or((0, 0));
-    if let Some(screen) = crate::actions_toolbar::screen_at(&screens, cursor) {
+    if let Some(screen) = crate::window_placement::screen_at(&screens, cursor) {
         let b = screen.bounds;
         let logical = size(px(b.width as f32 / screen.scale), px(b.height as f32 / screen.scale));
-        if let Some((bounds, display)) = crate::actions_toolbar::placement((b.x, b.y), logical, cx) {
+        if let Some((bounds, display)) = crate::window_placement::placement((b.x, b.y), logical, cx) {
             return Screen { bounds, display, scale: screen.scale };
         }
     }

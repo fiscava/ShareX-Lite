@@ -250,7 +250,7 @@ pub fn window_placement(rect: super::DesktopRect, cx: &gpui::App) -> Option<(gpu
     let m = &monitors[super::monitor_for_rect(rect, &rects)?];
     let scale = m.scale_factor.max(0.1);
     let size = gpui::size(gpui::px(rect.2 as f32 / scale), gpui::px(rect.3 as f32 / scale));
-    Some(crate::actions_toolbar::placement_on(m, (rect.0, rect.1), size, cx))
+    Some(crate::window_placement::placement_on(m, (rect.0, rect.1), size, cx))
 }
 
 /// What [`show_later`] does to a window.

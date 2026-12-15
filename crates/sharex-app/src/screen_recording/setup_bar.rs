@@ -4,7 +4,7 @@ use sharex_ui::border::ScaledBorder;
 use sharex_ui::fonts::TextFont as _;
 use sharex_ui::tooltip::TooltipExt as _;
 use super::region_border::{BorderAccent, RegionOutlineWindow};
-use crate::actions_toolbar::{self, Rect};
+use crate::window_placement::{self, Rect};
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     canvas, div, point, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context,
@@ -915,7 +915,7 @@ pub fn open(
     );
     let pos = position_near_region(region, (bar_width, bar_height), work, scale);
     let logical_size = size(px(bar_width), px(bar_height));
-    let (bounds, display_id) = actions_toolbar::placement(pos, logical_size, cx)
+    let (bounds, display_id) = window_placement::placement(pos, logical_size, cx)
         .unwrap_or_else(|| (Bounds::centered(None, logical_size, cx), None));
 
     // `if (!native) Title = Strings.TaskSettingsWindow_ScreenRecorder;` (the XAML's title is the native one).
@@ -1589,7 +1589,7 @@ impl ScreenRecorderBarWindow {
     fn screen(window: &Window) -> Option<(Rect, f32)> {
         let origin = crate::platform::placed_window_rect(window)
             .map(|r| (r.0, r.1))
-            .or_else(|| actions_toolbar::to_physical(window.bounds().origin))?;
+            .or_else(|| window_placement::to_physical(window.bounds().origin))?;
         super::region_border::desktop_screen_at(origin)
     }
 
@@ -1613,8 +1613,8 @@ impl ScreenRecorderBarWindow {
         let height = self.wanted_height(window, cx);
         match crate::platform::window_rect(window) {
             Some((x, y, _, _)) => {
-                let screens = actions_toolbar::screens();
-                let screen = actions_toolbar::screen_at(&screens, (x, y));
+                let screens = window_placement::screens();
+                let screen = window_placement::screen_at(&screens, (x, y));
                 let work = screen.map_or(Rect::new(0, 0, 1920, 1080), |s| s.work);
                 // The scale of the screen the bar is on, not the window's own, which is the one of the screen it came
                 // from until the system tells GPUI it moved.

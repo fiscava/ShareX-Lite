@@ -59,8 +59,13 @@ pub fn toggle_pause(ctrl: &AppController) {
         return;
     };
     let paused = ui_sig.rec_paused.get_untracked();
-    if let Some(tx) = ACTIVE_CMD.lock().unwrap().as_ref() {
-        let _ = tx.send(if paused { RecCmd::Resume } else { RecCmd::Pause });
+    let sent = {
+        let guard = ACTIVE_CMD.lock().unwrap();
+        guard
+            .as_ref()
+            .is_some_and(|tx| tx.send(if paused { RecCmd::Resume } else { RecCmd::Pause }).is_ok())
+    };
+    if sent {
         ui_sig.rec_paused.set(!paused);
     }
 }

@@ -252,11 +252,13 @@ fn render_fallback_content(ctrl: AppController, _ctrl_close: AppController) -> i
             }
         })
         .on_press_down(move |ev: &PressEvent| {
-            let mut guard = FALLBACK_SESSION.lock().unwrap();
-            if let Some(st) = guard.as_mut() {
-                let p = (ev.position.x.0, ev.position.y.0);
-                st.drag_start = Some(p);
-                st.pointer_pt = p;
+            {
+                let mut guard = FALLBACK_SESSION.lock().unwrap();
+                if let Some(st) = guard.as_mut() {
+                    let p = (ev.position.x.0, ev.position.y.0);
+                    st.drag_start = Some(p);
+                    st.pointer_pt = p;
+                }
             }
             if let Some(ui) = ctrl_down.try_ui() {
                 ui.region_tick.update(|n| *n = n.wrapping_add(1));

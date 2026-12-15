@@ -86,6 +86,31 @@ fn bump_cfg(ctrl: &AppController) {
     }
 }
 
+/// Mutates core settings, persists `ApplicationConfig`/`HotkeysConfig`, and drops the mutex
+/// before bumping reactive UI signals (which synchronously re-evaluate `dynamic` closures).
+fn update_config(ctrl: &AppController, refresh: bool, f: impl FnOnce(&mut crate::state::CoreState)) {
+    {
+        let mut g = ctrl.core.lock().unwrap();
+        f(&mut g);
+        g.save_all();
+    }
+    if refresh {
+        bump_cfg(ctrl);
+    }
+}
+
+/// Mutates uploader settings, persists `UploadersConfig`, and drops the mutex before bumping UI.
+fn update_uploaders(ctrl: &AppController, refresh: bool, f: impl FnOnce(&mut crate::state::CoreState)) {
+    {
+        let mut g = ctrl.core.lock().unwrap();
+        f(&mut g);
+        g.save_uploaders();
+    }
+    if refresh {
+        bump_cfg(ctrl);
+    }
+}
+
 fn general_tab(ctrl: AppController) -> impl IntoElement {
     let ctrl_pick = ctrl.clone();
     let ctrl_save_flag = ctrl.clone();
@@ -131,10 +156,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                     Some("Persist saved screenshots and recordings to History.db"),
                     move || save_to_file,
                     move |on| {
-                        let mut g = ctrl_save_flag.core.lock().unwrap();
-                        g.config.default_task_settings.after_capture_job.set(sharex_core::enums::AfterCaptureTasks::SaveImageToFile, on);
-                        g.save_all();
-                        bump_cfg(&ctrl_save_flag);
+                        update_config(&ctrl_save_flag, true, |g| {
+                            g.config.default_task_settings.after_capture_job.set(sharex_core::enums::AfterCaptureTasks::SaveImageToFile, on);
+                        });
                     },
                 ))
                 .child(ui::toggle_row(
@@ -142,10 +166,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                     Some("Unsaved clipboard-only captures stay for this session only"),
                     move || copy_clip,
                     move |on| {
-                        let mut g = ctrl_clip_flag.core.lock().unwrap();
-                        g.config.default_task_settings.after_capture_job.set(sharex_core::enums::AfterCaptureTasks::CopyImageToClipboard, on);
-                        g.save_all();
-                        bump_cfg(&ctrl_clip_flag);
+                        update_config(&ctrl_clip_flag, true, |g| {
+                            g.config.default_task_settings.after_capture_job.set(sharex_core::enums::AfterCaptureTasks::CopyImageToClipboard, on);
+                        });
                     },
                 ))
                 .child(ui::toggle_row(
@@ -153,10 +176,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                     Some("Uploads using the selected destination below"),
                     move || upload_after,
                     move |on| {
-                        let mut g = ctrl_upload_flag.core.lock().unwrap();
-                        g.config.default_task_settings.after_capture_job.set(sharex_core::enums::AfterCaptureTasks::UploadImageToHost, on);
-                        g.save_all();
-                        bump_cfg(&ctrl_upload_flag);
+                        update_config(&ctrl_upload_flag, true, |g| {
+                            g.config.default_task_settings.after_capture_job.set(sharex_core::enums::AfterCaptureTasks::UploadImageToHost, on);
+                        });
                     },
                 ))
                 .child(ui::field_row(
@@ -173,11 +195,10 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                                 {
                                     let ctrl = ctrl_dest.clone();
                                     move || {
-                                        let mut g = ctrl.core.lock().unwrap();
-                                        g.config.default_task_settings.image_file_destination = "ImgFish".into();
-                                        g.config.default_task_settings.file_destination = "ImgFish".into();
-                                        g.save_all();
-                                        bump_cfg(&ctrl);
+                                        update_config(&ctrl, true, |g| {
+                                            g.config.default_task_settings.image_file_destination = "ImgFish".into();
+                                            g.config.default_task_settings.file_destination = "ImgFish".into();
+                                        });
                                     }
                                 },
                             ))
@@ -185,11 +206,10 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                                 "Amazon S3",
                                 move || is_s3,
                                 move || {
-                                    let mut g = ctrl_dest.core.lock().unwrap();
-                                    g.config.default_task_settings.image_file_destination = "AmazonS3".into();
-                                    g.config.default_task_settings.file_destination = "AmazonS3".into();
-                                    g.save_all();
-                                    bump_cfg(&ctrl_dest);
+                                    update_config(&ctrl_dest, true, |g| {
+                                        g.config.default_task_settings.image_file_destination = "AmazonS3".into();
+                                        g.config.default_task_settings.file_destination = "AmazonS3".into();
+                                    });
                                 },
                             ))
                     },
@@ -202,10 +222,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                     None,
                     move || use_custom,
                     move |on| {
-                        let mut g = ctrl_custom.core.lock().unwrap();
-                        g.config.use_custom_screenshots_path = on;
-                        g.save_all();
-                        bump_cfg(&ctrl_custom);
+                        update_config(&ctrl_custom, true, |g| {
+                            g.config.use_custom_screenshots_path = on;
+                        });
                     },
                 ))
                 .child(ui::field_row(
@@ -219,9 +238,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                                 move || custom_path.clone(),
                                 "Default (Personal/Screenshots)",
                                 move |val| {
-                                    let mut g = ctrl_path.core.lock().unwrap();
-                                    g.config.custom_screenshots_path = val.to_owned();
-                                    g.save_all();
+                                    update_config(&ctrl_path, false, |g| {
+                                        g.config.custom_screenshots_path = val.to_owned();
+                                    });
                                 },
                             )
                             .flex_1(),
@@ -233,11 +252,10 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                                 if let Ok(Some(paths)) = answer.await
                                     && let Some(folder) = paths.into_iter().next()
                                 {
-                                    let mut g = ctrl.core.lock().unwrap();
-                                    g.config.use_custom_screenshots_path = true;
-                                    g.config.custom_screenshots_path = folder.to_string_lossy().into_owned();
-                                    g.save_all();
-                                    bump_cfg(&ctrl);
+                                    update_config(&ctrl, true, |g| {
+                                        g.config.use_custom_screenshots_path = true;
+                                        g.config.custom_screenshots_path = folder.to_string_lossy().into_owned();
+                                    });
                                 }
                             });
                         })),
@@ -248,9 +266,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                         move || sub_pattern.clone(),
                         "%y-%mo",
                         move |val| {
-                            let mut g = ctrl_sub.core.lock().unwrap();
-                            g.config.save_image_sub_folder_pattern = val.to_owned();
-                            g.save_all();
+                            update_config(&ctrl_sub, false, |g| {
+                                g.config.save_image_sub_folder_pattern = val.to_owned();
+                            });
                         },
                     ),
                 ))
@@ -259,10 +277,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                     Some("Show confirmation dialog when using Delete file"),
                     move || confirm_delete,
                     move |on| {
-                        let mut g = ctrl_del.core.lock().unwrap();
-                        g.config.show_file_delete_confirmation = on;
-                        g.save_all();
-                        bump_cfg(&ctrl_del);
+                        update_config(&ctrl_del, true, |g| {
+                            g.config.show_file_delete_confirmation = on;
+                        });
                     },
                 )),
         )
@@ -302,14 +319,13 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                         label,
                         move || current_fmt == fmt,
                         move || {
-                            let mut g = ctrl.core.lock().unwrap();
-                            g.config
-                                .default_task_settings
-                                .image_settings
-                                .get_or_insert_with(Default::default)
-                                .image_format = fmt;
-                            g.save_all();
-                            bump_cfg(&ctrl);
+                            update_config(&ctrl, true, |g| {
+                                g.config
+                                    .default_task_settings
+                                    .image_settings
+                                    .get_or_insert_with(Default::default)
+                                    .image_format = fmt;
+                            });
                         },
                     )
                 })),
@@ -321,13 +337,13 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                     "90",
                     move |val| {
                         if let Ok(q) = val.trim().parse::<i32>() {
-                            let mut g = ctrl_q.core.lock().unwrap();
-                            g.config
-                                .default_task_settings
-                                .image_settings
-                                .get_or_insert_with(Default::default)
-                                .image_jpeg_quality = q.clamp(0, 100);
-                            g.save_all();
+                            update_config(&ctrl_q, false, |g| {
+                                g.config
+                                    .default_task_settings
+                                    .image_settings
+                                    .get_or_insert_with(Default::default)
+                                    .image_jpeg_quality = q.clamp(0, 100);
+                            });
                         }
                     },
                 ),
@@ -337,14 +353,13 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                 None,
                 move || auto_jpeg,
                 move |on| {
-                    let mut g = ctrl_auto.core.lock().unwrap();
-                    g.config
-                        .default_task_settings
-                        .image_settings
-                        .get_or_insert_with(Default::default)
-                        .image_auto_use_jpeg = on;
-                    g.save_all();
-                    bump_cfg(&ctrl_auto);
+                    update_config(&ctrl_auto, true, |g| {
+                        g.config
+                            .default_task_settings
+                            .image_settings
+                            .get_or_insert_with(Default::default)
+                            .image_auto_use_jpeg = on;
+                    });
                 },
             ))
             .child(ui::field_row(
@@ -354,13 +369,13 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                     "2048",
                     move |val| {
                         if let Ok(kb) = val.trim().parse::<i32>() {
-                            let mut g = ctrl_limit.core.lock().unwrap();
-                            g.config
-                                .default_task_settings
-                                .image_settings
-                                .get_or_insert_with(Default::default)
-                                .image_auto_use_jpeg_size = kb.max(0);
-                            g.save_all();
+                            update_config(&ctrl_limit, false, |g| {
+                                g.config
+                                    .default_task_settings
+                                    .image_settings
+                                    .get_or_insert_with(Default::default)
+                                    .image_auto_use_jpeg_size = kb.max(0);
+                            });
                         }
                     },
                 ),
@@ -370,14 +385,13 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                 None,
                 move || webp_lossless,
                 move |on| {
-                    let mut g = ctrl_webp.core.lock().unwrap();
-                    g.config
-                        .default_task_settings
-                        .image_settings
-                        .get_or_insert_with(Default::default)
-                        .image_web_p_lossless = on;
-                    g.save_all();
-                    bump_cfg(&ctrl_webp);
+                    update_config(&ctrl_webp, true, |g| {
+                        g.config
+                            .default_task_settings
+                            .image_settings
+                            .get_or_insert_with(Default::default)
+                            .image_web_p_lossless = on;
+                    });
                 },
             )),
         )
@@ -386,14 +400,13 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
             None,
             move || show_cursor,
             move |on| {
-                let mut g = ctrl_cursor.core.lock().unwrap();
-                g.config
-                    .default_task_settings
-                    .capture_settings
-                    .get_or_insert_with(Default::default)
-                    .show_cursor = on;
-                g.save_all();
-                bump_cfg(&ctrl_cursor);
+                update_config(&ctrl_cursor, true, |g| {
+                    g.config
+                        .default_task_settings
+                        .capture_settings
+                        .get_or_insert_with(Default::default)
+                        .show_cursor = on;
+                });
             },
         )))
 }
@@ -475,18 +488,17 @@ fn s3_tab(ctrl: AppController) -> impl IntoElement {
                 None,
                 move || s3.use_custom_cname,
                 move |on| {
-                    let mut g = c7.core.lock().unwrap();
-                    g.uploaders.amazon_s3_settings.use_custom_cname = on;
-                    g.save_uploaders();
-                    bump_cfg(&c7);
+                    update_uploaders(&c7, true, |g| {
+                        g.uploaders.amazon_s3_settings.use_custom_cname = on;
+                    });
                 },
             ))
             .child(ui::field_row(
                 "Custom domain",
                 ui::styled_input(move || domain.clone(), "https://cdn.example.com", move |v| {
-                    let mut g = c8.core.lock().unwrap();
-                    g.uploaders.amazon_s3_settings.custom_domain = (!v.is_empty()).then(|| v.to_owned());
-                    g.save_uploaders();
+                    update_uploaders(&c8, false, |g| {
+                        g.uploaders.amazon_s3_settings.custom_domain = (!v.is_empty()).then(|| v.to_owned());
+                    });
                 }),
             ))
             .child(ui::toggle_row(
@@ -494,10 +506,9 @@ fn s3_tab(ctrl: AppController) -> impl IntoElement {
                 None,
                 move || s3.use_path_style,
                 move |on| {
-                    let mut g = c9.core.lock().unwrap();
-                    g.uploaders.amazon_s3_settings.use_path_style = on;
-                    g.save_uploaders();
-                    bump_cfg(&c9);
+                    update_uploaders(&c9, true, |g| {
+                        g.uploaders.amazon_s3_settings.use_path_style = on;
+                    });
                 },
             ))
             .child(ui::toggle_row(
@@ -505,10 +516,9 @@ fn s3_tab(ctrl: AppController) -> impl IntoElement {
                 None,
                 move || s3.set_public_acl,
                 move |on| {
-                    let mut g = c10.core.lock().unwrap();
-                    g.uploaders.amazon_s3_settings.set_public_acl = on;
-                    g.save_uploaders();
-                    bump_cfg(&c10);
+                    update_uploaders(&c10, true, |g| {
+                        g.uploaders.amazon_s3_settings.set_public_acl = on;
+                    });
                 },
             ))
             .child(ui::field_row(
@@ -526,10 +536,9 @@ fn s3_tab(ctrl: AppController) -> impl IntoElement {
                             lbl,
                             move || s3.storage_class == sc,
                             move || {
-                                let mut g = ctrl.core.lock().unwrap();
-                                g.uploaders.amazon_s3_settings.storage_class = sc;
-                                g.save_uploaders();
-                                bump_cfg(&ctrl);
+                                update_uploaders(&ctrl, true, |g| {
+                                    g.uploaders.amazon_s3_settings.storage_class = sc;
+                                });
                             },
                         )
                     }),
@@ -656,12 +665,10 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                     None,
                     move || disable_all,
                     move |on| {
-                        let mut g = ctrl_disable.core.lock().unwrap();
-                        g.config.disable_hotkeys = on;
-                        g.save_all();
-                        drop(g);
+                        update_config(&ctrl_disable, true, |g| {
+                            g.config.disable_hotkeys = on;
+                        });
                         sync_global_shortcuts(&ctrl_disable);
-                        bump_cfg(&ctrl_disable);
                     },
                 ))
                 .child(ui::toggle_row(
@@ -669,10 +676,9 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                     None,
                     move || disable_fs,
                     move |on| {
-                        let mut g = ctrl_fs.core.lock().unwrap();
-                        g.config.disable_hotkeys_on_fullscreen = on;
-                        g.save_all();
-                        bump_cfg(&ctrl_fs);
+                        update_config(&ctrl_fs, true, |g| {
+                            g.config.disable_hotkeys_on_fullscreen = on;
+                        });
                     },
                 ))
                 .children(rows.into_iter().map({
@@ -706,16 +712,15 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                                     if is_gif { "GIF" } else { "MP4" },
                                     move || is_gif,
                                     move || {
-                                        let mut g = c.core.lock().unwrap();
-                                        if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                                            h.task_settings.job = if is_gif {
-                                                HotkeyType::ScreenRecorder
-                                            } else {
-                                                HotkeyType::ScreenRecorderGIF
-                                            };
-                                        }
-                                        g.save_all();
-                                        bump_cfg(&c);
+                                        update_config(&c, true, |g| {
+                                            if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
+                                                h.task_settings.job = if is_gif {
+                                                    HotkeyType::ScreenRecorder
+                                                } else {
+                                                    HotkeyType::ScreenRecorderGIF
+                                                };
+                                            }
+                                        });
                                     },
                                 ))
                             },
@@ -732,24 +737,20 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                                 HotkeyType::ScreenRecorder | HotkeyType::ScreenRecorderGIF => InputKey::new(InputKey::PRINT_SCREEN, false, true, false),
                                 _ => InputKey::NONE,
                             };
-                            let mut g = ctrl_row.core.lock().unwrap();
-                            if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                                h.hotkey_info = HotkeyInfo::new(default_key);
-                            }
-                            g.save_all();
-                            drop(g);
+                            update_config(&ctrl_row, true, |g| {
+                                if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
+                                    h.hotkey_info = HotkeyInfo::new(default_key);
+                                }
+                            });
                             sync_global_shortcuts(&ctrl_row);
-                            bump_cfg(&ctrl_row);
                         }))
                         .child(ui::pill_btn("Clear", || false, move || {
-                            let mut g = ctrl_clear.core.lock().unwrap();
-                            if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
-                                h.hotkey_info = HotkeyInfo::new(InputKey::NONE);
-                            }
-                            g.save_all();
-                            drop(g);
+                            update_config(&ctrl_clear, true, |g| {
+                                if let Some(h) = g.hotkeys.hotkeys.get_mut(idx) {
+                                    h.hotkey_info = HotkeyInfo::new(InputKey::NONE);
+                                }
+                            });
                             sync_global_shortcuts(&ctrl_clear);
-                            bump_cfg(&ctrl_clear);
                         }))
                 }
                 }))

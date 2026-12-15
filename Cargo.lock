@@ -8178,7 +8178,6 @@ dependencies = [
  "sharex-image-effects",
  "sharex-imaging",
  "sharex-l10n",
- "sharex-media",
  "sharex-photo-editor",
  "sharex-photo-editor-ui",
  "sharex-record",
@@ -8346,16 +8345,6 @@ name = "sharex-l10n"
 version = "0.2.1"
 dependencies = [
  "serde-saphyr",
-]
-
-[[package]]
-name = "sharex-media"
-version = "0.2.1"
-dependencies = [
- "anyhow",
- "log",
- "windows 0.101.0",
- "windows-core 0.101.0",
 ]
 
 [[package]]

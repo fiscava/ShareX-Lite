@@ -154,7 +154,6 @@ pub(super) enum Command {
     EditImage,
     PhotoEditor,
     ResizeImage,
-    TrimVideo,
     TrimGif,
     BeautifyImage,
     ImageEffects,
@@ -314,7 +313,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle && s.image_file, keyed(Command::EditImage, tr(m::MainWindow_EditImage), i::IMAGE_EDITOR, "Ctrl+E"));
     add(idle && any_image, item(Command::PhotoEditor, tr(m::MainWindow_EditImageInPhotoEditor), i::LAYERS));
     add(idle && any_image, item(Command::ResizeImage, tr(m::MainWindow_ResizeImage), i::RESIZE));
-    add(idle && s.video_file, item(Command::TrimVideo, tr(m::MainWindow_TrimVideo), i::SCISSORS));
     add(idle && s.gif_file, item(Command::TrimGif, tr(m::MainWindow_TrimAnimatedGif), i::SCISSORS));
     add(idle && s.image_file, item(Command::BeautifyImage, tr(m::MainWindow_BeautifyImage), i::IMAGE_BEAUTIFIER));
     add(idle && s.image_file, item(Command::ImageEffects, tr(m::MainWindow_AddImageEffects), i::MAGIC_WAND));
@@ -1000,14 +998,6 @@ impl MainWindow {
             Command::QrCode => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.url) {
                     crate::qr_code_window::show(crate::qr_code_window::Start::Text(t.url.clone().unwrap_or_default()), cx);
-                }
-            }
-            // `UploadInfoManager.TrimVideo`: `OpenVideoTrimmer` with the first selected task's video file. The tasks
-            // keep no settings of their own here, so the default task settings are used, as for the other commands.
-            Command::TrimVideo => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.video_file) {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::video_trimmer_window::show(Some(file(t)), task, cx);
                 }
             }
             // `UploadInfoManager.EditImageInPhotoEditor`: every selected image file, in one editor.

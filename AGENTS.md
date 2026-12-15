@@ -13,3 +13,12 @@ Pull with `git pull --no-rebase --ff-only origin main` before starting work. Che
 - Commit messages follow Conventional Commits 1.0.0: `<type>[optional scope][!]: <description>`, for example `feat(region): add layer-shell overlay surface` or `fix(uploaders): respect Retry-After header`. Put issue references in footers (`Fixes: #123`, `Refs: #123`), not in the header. Do not add `Co-Authored-By` trailers or AI mentions.
 - Never force-push to any branch (including `--force-with-lease`).
 - When a task is complete, verify with an incremental `cargo build` and `cargo check --workspace` across all target platforms you are touching (never run `cargo clean`, never pass `--target-dir`, and never set `CARGO_TARGET_DIR`). If a running `sharex` binary locks the output file (for example on Windows), stop only the process matching this checkout's target path.
+
+## Native Shell: grow together with the fork
+
+ShareX-Lite follows the [grow-together](https://github.com/BriarForge/skills/tree/main/grow-together) skill for Native Shell (`longbridge/nsh`). Load it before touching anything NSH does.
+
+- A limitation, bug or slow path whose cause is inside NSH is fixed in the fork, [KovaForge/nsh](https://github.com/KovaForge/nsh) branch `kovaforge/sharex-lite`, not worked around in `crates/sharex-nsh`. One fix per commit with tests, `FORK PATCH: #<issue>` comments in upstream files, and a row in the fork's `PATCHES.md`.
+- Move the `[patch.crates-io]` pin in the root `Cargo.toml` to the new full commit hash in the same round. Never pin a branch name.
+- Build and run the result on Linux, Windows (`ssh sharex-nb1`) and macOS (`ssh meepbook`), and say which you did not.
+- Prepare reusable patches for upstream, but opening an upstream PR is the owner's call.

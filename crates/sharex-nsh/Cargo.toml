@@ -10,10 +10,29 @@ name = "sharex-nsh"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+dirs.workspace = true
 env_logger.workspace = true
+image.workspace = true
 log.workspace = true
 nsh-core.workspace = true
 nsh-base.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sharex-annotate.workspace = true
+sharex-capture.workspace = true
+sharex-core.workspace = true
+sharex-history.workspace = true
+sharex-icons.workspace = true
+sharex-imaging.workspace = true
+sharex-ipc.workspace = true
+sharex-l10n.workspace = true
+sharex-record.workspace = true
+sharex-render.workspace = true
+sharex-session.workspace = true
+sharex-theme.workspace = true
+sharex-uploaders.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux.workspace = true
@@ -25,7 +44,5 @@ nsh-platform-macos.workspace = true
 nsh-platform-windows.workspace = true
 
 [dev-dependencies]
-# The SXLIP002 backend the unified main window draws over. The bridge test proves the data path the
-# grid will use before any of the UI exists.
-sharex-history.workspace = true
-chrono.workspace = true
+# Proves the fork pin and backend integration.
+

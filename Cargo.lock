@@ -7993,15 +7993,32 @@ dependencies = [
 name = "sharex-nsh"
 version = "0.2.1"
 dependencies = [
+ "anyhow",
  "chrono",
+ "dirs 6.0.0",
  "env_logger",
+ "image",
  "log",
  "nsh-base",
  "nsh-core",
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
+ "serde",
+ "serde_json",
+ "sharex-annotate",
+ "sharex-capture",
+ "sharex-core",
  "sharex-history",
+ "sharex-icons",
+ "sharex-imaging",
+ "sharex-ipc",
+ "sharex-l10n",
+ "sharex-record",
+ "sharex-render",
+ "sharex-session",
+ "sharex-theme",
+ "sharex-uploaders",
 ]
 
 [[package]]

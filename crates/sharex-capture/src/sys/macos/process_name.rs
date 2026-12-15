@@ -1,6 +1,6 @@
 //! The name of a process (`%pn`) from libproc, which is part of libSystem, so there is nothing to link.
 
-use std::os::raw::{c_char, c_int, c_void};
+use std::os::raw::{c_int, c_void};
 
 unsafe extern "C" {
     fn proc_pidpath(pid: c_int, buffer: *mut c_void, size: u32) -> c_int;

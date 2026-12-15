@@ -57,6 +57,8 @@ Right-click / keyboard actions work identically on fresh and historical items:
 
 ## Approach
 
+Note: To avoid building a throwaway GPUI implementation, SXLIP002's UI is built directly in Native Shell ([SXLIP003](SXLIP003-native-shell-ui.md)) immediately after completing the UI-agnostic `sharex-history` backend.
+
 1. Finish Phase 1 and Phase 2 crate stripping (removing `sharex-history-ui` while keeping `sharex-history`).
 2. Trim `sharex-history` (`dashboard.rs`, `stats.rs`) and add paged query support (`limit`/`offset` or keyset pagination ordered newest-first).
 3. Back the main window's Thumbnail and List views with a merged model: in-flight session tasks + paged `History.db` entries.

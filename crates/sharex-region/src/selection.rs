@@ -448,18 +448,17 @@ pub fn ruler_key_rect(r: RectD, (dx, dy): PointD, control: bool, alt: bool, (w, 
 /// `ClassicRulerOverlayControl.GetSelectionText` for a rectangle in desktop pixels: its corners, size, area,
 /// perimeter, and the length and angle of its diagonal.
 pub fn ruler_text(r: PixelRect) -> String {
-    use sharex_l10n::{tools as t, tr};
     let (x, y) = (r.x as i64, r.y as i64);
     let (width, height) = (r.width as i64, r.height as i64);
     let (right, bottom) = (x + width - 1, y + height - 1);
     let (dx, dy) = ((right - x) as f64, (bottom - y) as f64);
     let distance = (dx * dx + dy * dy).sqrt();
     let angle = dy.atan2(dx).to_degrees();
-    let line = |key, args: &[String]| net_format(tr(key), args);
+    let line = |template, args: &[String]| net_format(template, args);
     [
-        line(t::ClassicRulerOverlayControl_Position, &[x.to_string(), y.to_string(), right.to_string(), bottom.to_string()]),
-        line(t::ClassicRulerOverlayControl_Size, &[width.to_string(), height.to_string(), (width * height).to_string(), (2 * (width + height)).to_string()]),
-        line(t::ClassicRulerOverlayControl_Distance, &[format!("{distance:.2}"), format!("{angle:.2}")]),
+        line("X: {0} | Y: {1} | Right: {2} | Bottom: {3}", &[x.to_string(), y.to_string(), right.to_string(), bottom.to_string()]),
+        line("Width: {0} px | Height: {1} px | Area: {2} px | Perimeter: {3} px", &[width.to_string(), height.to_string(), (width * height).to_string(), (2 * (width + height)).to_string()]),
+        line("Distance: {0:0.00} px | Angle: {1:0.00}°", &[format!("{distance:.2}"), format!("{angle:.2}")]),
     ]
     .join("\n")
 }

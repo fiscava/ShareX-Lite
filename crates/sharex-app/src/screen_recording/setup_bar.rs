@@ -565,8 +565,8 @@ impl CameraPreviewLayout {
 
 /// Controls shown in the setup bar's central input strip (`ScreenRecorderBarWindow`).
 ///
-/// `Highlighter` is included only on platforms that have a mouse highlighter backend
-/// (`sharex_tools::mouse_highlighter::AVAILABLE`: Windows and Linux, D147/D164, #1535).
+/// `Highlighter` is included only when `highlighter_available` is true (always false in ShareX-Lite,
+/// where the mouse highlighter tool is stripped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupBarInput {
     Source(usize),

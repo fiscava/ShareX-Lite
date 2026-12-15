@@ -86,16 +86,7 @@ pub fn watch_save_failures(cx: &mut App) {
 }
 
 impl AppState {
-    /// `ToolsSettingsReference`: the settings whose tools settings `task` uses, the hotkey's own tools settings when
-    /// it has them, else the default task settings.
-    pub(crate) fn tools_owner(&self, task: &TaskSettings) -> &TaskSettings {
-        match self.own_tools_hotkey(task) {
-            Some(i) => &self.hotkeys.hotkeys[i].task_settings,
-            None => &self.config.default_task_settings,
-        }
-    }
-
-    /// [`tools_owner`](Self::tools_owner), to change.
+    /// `ToolsSettingsReference`: the settings whose tools settings `task` uses, to change.
     pub(crate) fn tools_owner_mut(&mut self, task: &TaskSettings) -> &mut TaskSettings {
         match self.own_tools_hotkey(task) {
             Some(i) => &mut self.hotkeys.hotkeys[i].task_settings,

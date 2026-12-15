@@ -552,10 +552,6 @@ pub fn aes128_encrypt_block(key: &[u8; 16], input: &[u8; 16]) -> [u8; 16] {
     aes128_encrypt_block_expanded(&round_keys, input)
 }
 
-pub(crate) fn aes128_expand(key: &[u8; 16]) -> [[u8; 16]; 11] {
-    aes128_key_expansion(key)
-}
-
 pub(crate) fn aes128_encrypt_block_expanded(round_keys: &[[u8; 16]; 11], input: &[u8; 16]) -> [u8; 16] {
     let mut s = *input;
     for (dst, rk) in s.iter_mut().zip(round_keys[0].iter()) {

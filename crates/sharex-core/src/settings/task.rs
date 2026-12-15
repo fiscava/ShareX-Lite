@@ -1225,16 +1225,15 @@ pub struct OcrOptions {
 }
 
 impl OcrOptions {
-    /// `OCROptions.DefaultServiceLinks`, named in the current language.
+    /// `OCROptions.DefaultServiceLinks`.
     pub fn default_service_links() -> Vec<OcrServiceLink> {
-        use sharex_l10n::{tools as t, tr};
         vec![
-            OcrServiceLink::new(tr(t::OCROptions_Google_Translate), "https://translate.google.com/?sl=auto&tl=en&text={0}&op=translate"),
-            OcrServiceLink::new(tr(t::OCROptions_Google_Search), "https://www.google.com/search?q={0}"),
-            OcrServiceLink::new(tr(t::OCROptions_Google_Images), "https://www.google.com/search?q={0}&tbm=isch"),
-            OcrServiceLink::new(tr(t::OCROptions_Bing), "https://www.bing.com/search?q={0}"),
-            OcrServiceLink::new(tr(t::OCROptions_DuckDuckGo), "https://duckduckgo.com/?q={0}"),
-            OcrServiceLink::new(tr(t::OCROptions_DeepL), "https://www.deepl.com/translator#auto/en/{0}"),
+            OcrServiceLink::new("Google Translate", "https://translate.google.com/?sl=auto&tl=en&text={0}&op=translate"),
+            OcrServiceLink::new("Google Search", "https://www.google.com/search?q={0}"),
+            OcrServiceLink::new("Google Images", "https://www.google.com/search?q={0}&tbm=isch"),
+            OcrServiceLink::new("Bing", "https://www.bing.com/search?q={0}"),
+            OcrServiceLink::new("DuckDuckGo", "https://duckduckgo.com/?q={0}"),
+            OcrServiceLink::new("DeepL", "https://www.deepl.com/translator#auto/en/{0}"),
         ]
     }
 
@@ -1403,7 +1402,7 @@ impl Default for AIOptions {
             openrouter_api_key: String::new(),
             openrouter_model: "google/gemini-flash-1.5".into(),
             // `Localization.Strings.AIOptions_What_is_in_this_image`.
-            input: sharex_l10n::tr(sharex_l10n::tools::AIOptions_What_is_in_this_image).to_string(),
+            input: "What is in this image?".to_string(),
             auto_start_region: true,
             auto_start_analyze: true,
             auto_copy_result: false,

@@ -14,20 +14,6 @@ pub(crate) fn temp_dir(label: &str) -> PathBuf {
     dir
 }
 
-/// A new [`temp_dir`] holding a small file for each of `names`, and the files' paths in that order.
-pub(crate) fn temp_files(names: &[&str]) -> (PathBuf, Vec<PathBuf>) {
-    let dir = temp_dir("files");
-    let files = names
-        .iter()
-        .map(|n| {
-            let f = dir.join(n);
-            std::fs::write(&f, b"x").unwrap();
-            f
-        })
-        .collect();
-    (dir, files)
-}
-
 /// A file of the C# app's sources under `legacy/` (the path relative to it), read at run time so the build never needs
 /// that folder. The repository does not track `legacy/`; `scripts/fetch-legacy.sh` puts it next to the workspace.
 /// `None` (the test skips) when it is not there, unless `SHAREX_REQUIRE_LEGACY` is set (CI sets it where it fetches

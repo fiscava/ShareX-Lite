@@ -13,8 +13,8 @@ fn hwnd(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> {
 }
 
 pub use sharex_ui::native::{
-    native_handle, owner, owner_rect, placed_owner, placed_window_rect, set_modeless_owner, set_owner, set_placed_window_rect, set_topmost,
-    set_window_rect, system_handle, window_rect, Owner,
+    native_handle, owner_rect, placed_owner, placed_window_rect, set_placed_window_rect, set_topmost,
+    set_window_rect, window_rect, Owner,
 };
 
 /// The windows opened without the focus (`WindowOptions::focus` false: Scrolling capture's, toasts, the After
@@ -256,43 +256,6 @@ pub fn pointer_over(event: Pointer, stale: bool) -> Option<bool> {
         Pointer::Hover(false) => Some(false),
         Pointer::Hover(true) => (!stale).then_some(true),
     }
-}
-
-/// The usable area (without the taskbar) of the monitor under the pointer, in desktop pixels (x, y, width, height)
-/// (`CaptureHelpers.GetActiveScreenWorkingArea`). On X11: the monitor under the pointer cut to the desktop's work area
-/// (`_NET_WORKAREA`, which spans every monitor). `None` where the pointer isn't known (Wayland, macOS).
-pub fn active_work_area() -> Option<(i32, i32, i32, i32)> {
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        unsafe {
-            let mut pt = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
-            GetCursorPos(&mut pt);
-            let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-            let mut info: MONITORINFO = std::mem::zeroed();
-            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-            (GetMonitorInfoW(monitor, &mut info) != 0).then(|| {
-                let r = info.rcWork;
-                (r.left, r.top, r.right - r.left, r.bottom - r.top)
-            })
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        work_area_at(sharex_ui::native::pointer_position()?)
-    }
-}
-
-/// The usable area of the monitor that holds the desktop pixel `point`, from the monitor list and the desktop's work
-/// area where it is read ([`sharex_ui::native::work_area`], X11); the whole monitor without one. Off Windows only
-/// ([`active_work_area`]).
-#[cfg_attr(windows, allow(dead_code))]
-pub fn work_area_at(point: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
-    let monitors = sharex_capture::monitors().ok()?;
-    let monitor = monitors.iter().find(|m| m.bounds.contains(point.0, point.1))?.bounds;
-    let monitor = (monitor.x, monitor.y, monitor.width as i32, monitor.height as i32);
-    Some(work_area_on(monitor, sharex_ui::native::work_area()))
 }
 
 /// The part of `monitor` inside the desktop's work area `work` (both x, y, width, height), or the whole monitor

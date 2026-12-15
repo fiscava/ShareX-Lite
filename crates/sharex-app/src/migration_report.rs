@@ -11,9 +11,8 @@ mod report;
 pub use report::{show_migration_report, MigrationReportSection, MigrationReportView};
 
 use sharex_ui::border::ScaledBorder;
-use gpui::{div, px, App, FontWeight, ParentElement, Styled, Window};
+use gpui::{div, px, App, Styled, Window};
 use sharex_theme::Palette;
-use sharex_ui::controls::{text_button_frame, ButtonContent};
 use sharex_ui::hsla;
 
 /// The height of a one-line `TextBlock`: Avalonia rounds the line height up to whole pixels.
@@ -37,7 +36,10 @@ pub(crate) fn card(p: &Palette) -> gpui::Div {
 
 /// `Button.compact`: at least `min_width` wide, padding 14,5, 40px tall like ShareX's buttons; the primary one is
 /// filled with the accent.
+#[cfg(feature = "routes-ui")]
 pub(crate) fn dialog_button(id: &'static str, label: &'static str, min_width: f32, primary: bool, enabled: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    use gpui::{FontWeight, ParentElement};
+    use sharex_ui::controls::{text_button_frame, ButtonContent};
     // `Button.primary`: the accent with `Accent.Border`; disabled, the normal control background at 35% with the accent
     // foreground and border kept. The other buttons hold a string.
     let content = if primary { ButtonContent::Primary } else { ButtonContent::Text };

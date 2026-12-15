@@ -756,6 +756,7 @@ pub(crate) fn upload_offered(system_disabled: bool, setting_disabled: bool) -> b
 
 /// `TaskHelpers.IsUploadAllowed`: returns `true` when uploads are allowed, or shows the refusal message box and
 /// returns `false`.
+#[cfg(test)]
 pub(crate) fn is_upload_allowed(cx: &mut App) -> bool {
     let (system_disabled, setting_disabled) = disable_upload_flags(cx);
     let Some(refusal) = refusal(system_disabled, setting_disabled) else {

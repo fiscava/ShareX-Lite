@@ -241,18 +241,6 @@ pub fn show_popup_at(native_handle: isize, rect: Option<super::DesktopRect>, act
     true
 }
 
-/// Where a window that goes over `rect` (desktop pixels) opens: on the display of the monitor that holds most of it,
-/// in that display's logical pixels, so the move onto `rect` after it opens stays on that monitor (#416). `None` when
-/// the monitors cannot be read.
-pub fn window_placement(rect: super::DesktopRect, cx: &gpui::App) -> Option<(gpui::Bounds<gpui::Pixels>, Option<gpui::DisplayId>)> {
-    let monitors = sharex_capture::monitors().ok()?;
-    let rects: Vec<super::DesktopRect> = monitors.iter().map(|m| (m.bounds.x, m.bounds.y, m.bounds.width as i32, m.bounds.height as i32)).collect();
-    let m = &monitors[super::monitor_for_rect(rect, &rects)?];
-    let scale = m.scale_factor.max(0.1);
-    let size = gpui::size(gpui::px(rect.2 as f32 / scale), gpui::px(rect.3 as f32 / scale));
-    Some(crate::window_placement::placement_on(m, (rect.0, rect.1), size, cx))
-}
-
 /// What [`show_later`] does to a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {

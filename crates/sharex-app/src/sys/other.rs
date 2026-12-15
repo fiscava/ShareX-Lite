@@ -67,14 +67,6 @@ pub fn show_popup_at(_native_handle: isize, _rect: Option<super::DesktopRect>, _
     false
 }
 
-/// Choosing the display for a window's desktop rect is only needed on Windows (#416); elsewhere the caller keeps the
-/// bounds it had. A move cannot abort ShareX there: macOS reports a display change after the current update (GPUI's
-/// `report_display_change`), X11 reports none, and on Wayland the compositor places windows, which it reports from
-/// GPUI's event loop rather than from inside a call ShareX makes.
-pub fn window_placement(_rect: super::DesktopRect, _cx: &gpui::App) -> Option<(gpui::Bounds<gpui::Pixels>, Option<gpui::DisplayId>)> {
-    None
-}
-
 /// A frame-only, click-through window region is only set on Windows; elsewhere the border window is left as it is.
 pub fn make_frame_only(_native_handle: isize, _width: i32, _height: i32, _border: i32, _cx: &gpui::App) {}
 

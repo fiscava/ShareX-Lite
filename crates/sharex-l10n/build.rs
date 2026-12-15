@@ -20,7 +20,6 @@ const CATALOGS: &[(&str, &str)] = &[
     ("image_effects", "Strings of `ShareX.ImageEffectsLib/Localization`"),
     ("main", "Strings of `ShareX/Localization`"),
     ("screen_capture", "Strings of `ShareX.ScreenCaptureLib/Localization`"),
-    ("tools", "Strings of `ShareX.Tools/Localization`"),
     (
         "ui",
         "Strings of the shared controls in `sharex-ui` (message box buttons, the scroll bar menu, settings search), from \

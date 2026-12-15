@@ -608,9 +608,8 @@ pub(super) enum RecordingRow {
 
 /// Ordered rows of the Recording card.
 ///
-/// `HighlightMouse` and `MouseHighlighterOptions` are shown only on platforms that ship a mouse
-/// highlighter backend (`sharex_tools::mouse_highlighter::AVAILABLE`: Windows and Linux, D147/D164,
-/// #1535).
+/// `HighlightMouse` and `MouseHighlighterOptions` are shown only when `highlighter_available` is
+/// true (always false in ShareX-Lite, where the mouse highlighter tool is stripped).
 pub(super) fn recording_rows(highlighter_available: bool) -> Vec<RecordingRow> {
     let mut rows = vec![
         RecordingRow::ShowBeforeRecording,

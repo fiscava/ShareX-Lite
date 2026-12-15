@@ -66,7 +66,6 @@ pub mod upload_confirmation_window;
 pub mod upload_dialogs;
 pub mod upload_info;
 pub mod upload_jobs;
-pub(crate) mod window_drag;
 pub(crate) mod window_placement;
 pub mod tray;
 #[cfg(test)]

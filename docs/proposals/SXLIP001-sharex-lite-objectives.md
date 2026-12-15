@@ -4,12 +4,7 @@ Status: Proposed, 15 December 2026
 
 ## Why
 
-Nushydude said:
-
-> btw what i really need is a sharex lite :D
-> i take region captures, scrolling captures, video (both gif and mp4) and save to specified folder + copy to clipboard. i'm probably using 5% of the app
-
-ShareX-Lite is that 5%. Strip out everything else and focus on the things that are wanted.
+Most people use a small fraction of ShareX: region captures, scrolling captures, and video as GIF or MP4, saved to a folder and copied to the clipboard. ShareX-Lite is that fraction. Strip out everything else and focus on the things that are wanted.
 
 ## Keep
 

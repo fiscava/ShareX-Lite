@@ -1,6 +1,6 @@
 [package]
 name = "sharex"
-description = "ShareX: screen capture, file sharing and productivity tool."
+description = "ShareX-Lite: screen capture, screen recording, annotation, and file sharing."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,19 +10,12 @@ name = "sharex"
 path = "src/main.rs"
 
 [dependencies]
-gpui.workspace = true
-sharex-annotate.workspace = true
-sharex-app.workspace = true
 sharex-capture.workspace = true
 sharex-core.workspace = true
-sharex-editor.workspace = true
-sharex-imaging.workspace = true
 sharex-ipc.workspace = true
+sharex-nsh.workspace = true
 sharex-session.workspace = true
-sharex-theme.workspace = true
-sharex-ui.workspace = true
 sharex-uploaders.workspace = true
-image.workspace = true
 log.workspace = true
 env_logger.workspace = true
 serde_json.workspace = true

@@ -17,13 +17,22 @@ pub mod thumbs;
 pub mod toast;
 pub mod ui;
 
+#[cfg(target_os = "linux")]
+use nsh_platform_linux as platform;
+#[cfg(target_os = "macos")]
+use nsh_platform_macos as platform;
+#[cfg(target_os = "windows")]
+use nsh_platform_windows as platform;
+
 use nsh_core::{
     desktop::QuitMode,
     element::desktop::{self, MenuItem, on_reopen, set_quit_mode, set_tray, tray},
     prelude::*,
 };
 use sharex_core::enums::HotkeyType;
+use sharex_ipc as single_instance;
 use state::{AppController, controller};
+use std::sync::Arc;
 
 /// Desktop application identifier for Linux and Windows.
 pub const APP_ID: &str = "com.kovaforge.sharex-lite";
@@ -37,23 +46,82 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
+/// Starts ShareX-Lite's Native Shell runtime with pre-parsed options and an optional
+/// already-claimed single-instance IPC listener.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub fn run_app(opts: state::LaunchOptions, listener: Option<single_instance::sys::Listener>) -> std::process::ExitCode {
+    state::set_launch_options(opts.clone());
+    let _ipc_cleanup = listener.as_ref().map(single_instance::sys::Listener::cleanup);
+    let ctrl = state::init_controller();
+    if let Some(listener) = listener {
+        single_instance::serve(
+            listener,
+            Arc::new(move |req: single_instance::Request| {
+                hotkeys::validate_forwarded(&req.args)?;
+                hotkeys::handle_ipc_args(req.args, &ctrl);
+                Ok(())
+            }),
+        );
+    }
+
+    platform::run_app(
+        platform::AppSource::Rust(platform::Root::of::<App>()),
+        platform::AppOptions {
+            title: APP_TITLE.to_owned(),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            app_id: APP_ID.to_owned(),
+            size: (980, 660),
+            ..Default::default()
+        },
+    )
+    .into()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub fn run_app(_opts: state::LaunchOptions, _listener: Option<single_instance::sys::Listener>) -> std::process::ExitCode {
+    std::process::ExitCode::FAILURE
+}
+
 /// The app's root: tray-resident shell, SXLIP002 Unified Main Window, dialogs, and toast overlay.
 #[component]
 pub fn App() -> impl IntoElement {
     let ctrl = controller();
     let _ = ctrl.init_ui();
     ctrl.start_ui_pump();
-    // ShareX-Lite stays resident in the system tray when its last window closes.
-    set_quit_mode(QuitMode::Explicit);
-    set_tray(tray_menu(ctrl.clone()));
-    hotkeys::sync_global_shortcuts(&ctrl);
+    let launch = state::launch_options();
+    if launch.editor_only.is_none() {
+        // ShareX-Lite stays resident in the system tray when its last window closes.
+        set_quit_mode(QuitMode::Explicit);
+        if !launch.no_tray {
+            set_tray(tray_menu(ctrl.clone()));
+        }
+        if !launch.no_hotkeys {
+            hotkeys::sync_global_shortcuts(&ctrl);
+        }
+    }
 
     let ctrl_reopen = ctrl.clone();
     on_reopen(move || ctrl_reopen.open_main_window());
 
-    // Run initial CLI job or file upload once the NSH loop is up.
-    let launch = state::launch_options();
-    if launch.initial_job.is_some() || !launch.files.is_empty() {
+    // Run initial CLI job, standalone editor, or file upload once the NSH loop is up.
+    if let Some(editor_path) = launch.editor_only {
+        let ctrl_boot = ctrl.clone();
+        set_timeout(std::time::Duration::from_millis(20), move || {
+            match editor_path {
+                Some(path) => editor::open_editor_for_file(path, &ctrl_boot),
+                None => {
+                    let blank = image::RgbaImage::from_pixel(800, 600, image::Rgba([255, 255, 255, 255]));
+                    let task = ctrl_boot.core.lock().unwrap().resolve_task(None, HotkeyType::ImageEditor);
+                    editor::open_editor_for_capture(
+                        blank,
+                        sharex_core::task_helpers::TaskMetadata::default(),
+                        task,
+                        &ctrl_boot,
+                    );
+                }
+            }
+        });
+    } else if launch.initial_job.is_some() || !launch.files.is_empty() {
         let ctrl_boot = ctrl.clone();
         set_timeout(
             std::time::Duration::from_millis(20),

@@ -195,8 +195,12 @@ fn finish_and_close(ctrl: &AppController, copy_only: bool) {
         return;
     }
 
-    close_editor(ctrl);
+    EDITOR_SESSION.with(|cell| *cell.borrow_mut() = None);
+    if let Some(ui_sig) = ctrl.try_ui() {
+        ui_sig.editor_open.set(false);
+    }
 
+    let is_standalone = crate::state::launch_options().editor_only.is_some();
     let ctrl_bg = ctrl.clone();
     std::thread::Builder::new()
         .name("sharex-editor-finish".into())
@@ -217,6 +221,9 @@ fn finish_and_close(ctrl: &AppController, copy_only: bool) {
                 };
                 tasks::complete_captured_image(img, meta, task, &ctrl_bg);
             }
+            if is_standalone {
+                ctrl_bg.on_ui(|_| desktop::quit());
+            }
         })
         .ok();
 }
@@ -225,6 +232,9 @@ fn close_editor(ctrl: &AppController) {
     EDITOR_SESSION.with(|cell| *cell.borrow_mut() = None);
     if let Some(ui_sig) = ctrl.try_ui() {
         ui_sig.editor_open.set(false);
+    }
+    if crate::state::launch_options().editor_only.is_some() {
+        desktop::quit();
     }
 }
 

@@ -151,6 +151,33 @@ pub fn ensure_lite_hotkey_slots(hotkeys: &mut Vec<HotkeySettings>) {
     }
 }
 
+/// Rejects process-startup flags and standalone CLI verbs over the single-instance IPC socket.
+pub fn validate_forwarded(args: &[String]) -> Result<(), String> {
+    let mut name_follows = false;
+    for arg in args {
+        if std::mem::take(&mut name_follows) {
+            continue;
+        }
+        if arg.starts_with('-') || arg.starts_with('/') {
+            let name = arg.trim_start_matches(['-', '/']);
+            if name.eq_ignore_ascii_case("task") || name.eq_ignore_ascii_case("workflow") {
+                name_follows = true;
+                continue;
+            }
+            if crate::state::is_process_setup_flag(name)
+                || ["diagnose", "export-profile", "help", "h", "?", "version"]
+                    .iter()
+                    .any(|n| name.eq_ignore_ascii_case(n))
+            {
+                return Err(format!("-{name} cannot be sent to a running ShareX"));
+            }
+        } else if matches!(arg.as_str(), "instance" | "route" | "upload") {
+            return Err(format!("`{arg}` runs on its own, not in a running ShareX"));
+        }
+    }
+    Ok(())
+}
+
 /// Handles forwarded IPC arguments from `sharex-trigger` or a second CLI launch.
 pub fn handle_ipc_args(args: Vec<String>, ctrl: &AppController) {
     let opts = LaunchOptions::parse(args);

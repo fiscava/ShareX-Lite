@@ -38,8 +38,7 @@ pub fn try_run(args: &[String]) -> Option<i32> {
     }
     // The parameter of a switch is not a verb: `sharex -task upload a.png` starts the task named `upload`, as the
     // check for arguments sent to a running ShareX (`validate_forwarded`) already reads it.
-    let parsed = sharex_app::StartOptions::parse(args.to_vec());
-    if parsed.commands.iter().any(|c| c.is_command && c.parameter.as_deref() == Some(cmd)) {
+    if is_switch_parameter_at(args, sub_idx) {
         return None;
     }
 
@@ -78,11 +77,56 @@ pub fn try_run(args: &[String]) -> Option<i32> {
     Some(code)
 }
 
+pub(crate) fn is_switch_parameter_at(args: &[String], idx: usize) -> bool {
+    if idx == 0 {
+        return false;
+    }
+    let prev = &args[idx - 1];
+    if !(prev.starts_with('-') || prev.starts_with('/')) {
+        return false;
+    }
+    let name = prev.trim_start_matches(['-', '/']);
+    name.eq_ignore_ascii_case("task") || name.eq_ignore_ascii_case("workflow")
+}
+
 fn data_kind_for(path: &Path, app_config: &ApplicationConfig, as_file: bool) -> DataKind {
     if as_file {
         return DataKind::File;
     }
-    sharex_app::upload_jobs::find_data_type(path, &app_config.default_task_settings)
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let advanced = app_config.default_task_settings.advanced();
+    if advanced.image_extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext)) {
+        DataKind::Image
+    } else if advanced.text_extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext)) {
+        DataKind::Text
+    } else {
+        DataKind::File
+    }
+}
+
+fn disabled_upload_message(setting_disabled: bool) -> Option<&'static str> {
+    if setting_disabled { Some("Uploading is disabled in settings.") } else { None }
+}
+
+fn destinations(task: &sharex_core::settings::TaskSettings) -> sharex_uploaders::Destinations {
+    sharex_uploaders::Destinations {
+        image: task.image_destination.clone(),
+        image_file: task.image_file_destination.clone(),
+        text: task.text_destination.clone(),
+        text_file: task.text_file_destination.clone(),
+        file: task.file_destination.clone(),
+        url_shortener: task.url_shortener_destination.clone(),
+    }
+}
+
+fn job_proxy(config: &ApplicationConfig) -> Option<sharex_uploaders::http::ProxySettings> {
+    Some(sharex_uploaders::http::ProxySettings {
+        method: config.other_str("ProxySettings.ProxyMethod"),
+        host: config.other_str("ProxySettings.Host"),
+        port: config.other_i64("ProxySettings.Port", 0),
+        username: config.other_str("ProxySettings.Username"),
+        password: config.other_str("ProxySettings.Password"),
+    })
 }
 
 fn run_instance(args: &[String], uploaders: &UploadersConfig, store: &RouteStore, secrets: &PlatformSecretStore) -> i32 {
@@ -457,7 +501,7 @@ fn run_upload(args: &[String], paths: &AppPaths, app_config: &ApplicationConfig,
     }
 
     // This command uploads on its own, without a task, so it asks `IsUploadAllowed` itself, before reading the file.
-    if let Some(message) = sharex_app::upload::disabled_upload_message(app_config.disable_upload) {
+    if let Some(message) = disabled_upload_message(app_config.disable_upload) {
         eprintln!("{message}");
         return 1;
     }
@@ -471,11 +515,11 @@ fn run_upload(args: &[String], paths: &AppPaths, app_config: &ApplicationConfig,
         }
     };
     let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file_str.clone());
-    let destinations = sharex_app::upload::destinations(&app_config.default_task_settings);
+    let destinations = destinations(&app_config.default_task_settings);
     let filters = &app_config.default_task_settings.upload().uploader_filters;
     let task_overrides = &app_config.default_task_settings.route_overrides;
     let kind = data_kind_for(path, app_config, as_file);
-    let job = Job { proxy: sharex_app::upload::job_proxy(app_config), known_hosts: paths.sftp_known_hosts_file(), ..Job::default() };
+    let job = Job { proxy: job_proxy(app_config), known_hosts: paths.sftp_known_hosts_file(), ..Job::default() };
     let interaction: Arc<dyn sharex_uploaders::Interaction> = Arc::new(NoInteraction);
     // The text uploaders take the task's text format (`TaskReferenceHelper.TextFormat`), here the default task's.
     let uploaders = &UploadersConfig { task_text_format: app_config.default_task_settings.advanced().text_format, ..uploaders.clone() };
@@ -518,7 +562,7 @@ fn explain_file(
 ) -> i32 {
     let path = Path::new(file);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string());
-    let destinations = sharex_app::upload::destinations(&app_config.default_task_settings);
+    let destinations = destinations(&app_config.default_task_settings);
     let table = store.snapshot();
     let filters = &app_config.default_task_settings.upload().uploader_filters;
     let task_overrides = &app_config.default_task_settings.route_overrides;

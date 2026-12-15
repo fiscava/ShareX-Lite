@@ -41,8 +41,27 @@ pub struct LaunchOptions {
     pub sandbox: bool,
     pub silent: bool,
     pub multi: bool,
+    pub no_hotkeys: bool,
+    pub allow_custom_config: bool,
+    pub no_tray: bool,
     pub initial_job: Option<HotkeyType>,
     pub files: Vec<PathBuf>,
+    pub editor_only: Option<Option<PathBuf>>,
+}
+
+pub fn is_process_setup_flag(name: &str) -> bool {
+    [
+        "portable",
+        "p",
+        "sandbox",
+        "multi",
+        "m",
+        "nohotkeys",
+        "AllowCustomConfig",
+        "NoTray",
+    ]
+    .iter()
+    .any(|n| name.eq_ignore_ascii_case(n))
 }
 
 impl LaunchOptions {
@@ -54,7 +73,15 @@ impl LaunchOptions {
     /// Parses CLI or forwarded IPC arguments (without `argv[0]`).
     pub fn parse(args: Vec<String>) -> Self {
         let mut opts = Self { args: args.clone(), ..Default::default() };
-        for arg in &args {
+        let mut iter = args.iter().peekable();
+        while let Some(arg) = iter.next() {
+            if !arg.starts_with(['-', '/']) {
+                let p = PathBuf::from(arg);
+                if p.exists() {
+                    opts.files.push(p);
+                }
+                continue;
+            }
             let trimmed = arg.trim_start_matches(['-', '/']);
             if trimmed.eq_ignore_ascii_case("portable") || trimmed.eq_ignore_ascii_case("p") {
                 opts.portable = true;
@@ -64,15 +91,22 @@ impl LaunchOptions {
                 opts.silent = true;
             } else if trimmed.eq_ignore_ascii_case("multi") || trimmed.eq_ignore_ascii_case("m") {
                 opts.multi = true;
+            } else if trimmed.eq_ignore_ascii_case("nohotkeys") {
+                opts.no_hotkeys = true;
+            } else if trimmed.eq_ignore_ascii_case("AllowCustomConfig") {
+                opts.allow_custom_config = true;
+            } else if trimmed.eq_ignore_ascii_case("NoTray") {
+                opts.no_tray = true;
+            } else if trimmed.eq_ignore_ascii_case("task") || trimmed.eq_ignore_ascii_case("workflow") {
+                let _ = iter.next();
+            } else if trimmed.eq_ignore_ascii_case("image-editor") {
+                let take_next = iter.peek().is_some_and(|next| !next.starts_with(['-', '/']));
+                let file = if take_next { iter.next().map(PathBuf::from) } else { None };
+                opts.editor_only = Some(file);
             } else if trimmed.eq_ignore_ascii_case("region") {
                 opts.initial_job = Some(HotkeyType::RectangleRegion);
             } else if let Some(job) = parse_job_flag(trimmed) {
                 opts.initial_job = Some(job);
-            } else if !arg.starts_with('-') && !arg.starts_with('/') {
-                let p = PathBuf::from(arg);
-                if p.exists() {
-                    opts.files.push(p);
-                }
             }
         }
         opts
@@ -327,7 +361,7 @@ pub fn init_controller() -> AppController {
     CONTROLLER
         .get_or_init(|| {
             let launch = launch_options();
-            let start_open = !launch.silent && launch.initial_job.is_none();
+            let start_open = !launch.silent && launch.initial_job.is_none() && launch.editor_only.is_none();
             let core = CoreState::load(launch);
             let start_open = start_open && !core.config.silent_run;
             AppController {

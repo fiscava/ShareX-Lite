@@ -739,7 +739,7 @@ pub fn show(config: NotificationConfig, cx: &mut App) {
                 sharex_editor::surface::render_image(image, 0, 0, pw, ph)
             } else {
                 // `CreatePreview`: Skia's Mitchell cubic, which keeps edges as sharp as ShareX shows them.
-                let resized = sharex_history_ui::resize_preview(image, pw, ph);
+                let resized = sharex_imaging::resize_preview(image, pw, ph);
                 sharex_editor::surface::render_image(&resized, 0, 0, pw, ph)
             }
         });

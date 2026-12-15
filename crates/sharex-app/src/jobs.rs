@@ -116,7 +116,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         // does nothing.
         HotkeyType::PixelEditor => {}
         HotkeyType::ClassicRuler => classic_ruler(&task, cx),
-        HotkeyType::OpenHistory => crate::history::open_history(cx),
+        HotkeyType::OpenHistory => {}
         HotkeyType::Ruler => crate::ruler::open(cx),
         HotkeyType::ImageBeautifier => open_image_beautifier(file_path.clone(), task.clone(), cx),
         // `MouseHighlighterManager.Toggle` with the task's tools settings.
@@ -193,7 +193,7 @@ pub fn execute_job_with_file(job: HotkeyType, task: Option<TaskSettings>, file_p
         HotkeyType::DragDropUpload => crate::drag_drop_upload::show(Some(task), cx),
         HotkeyType::ShortenURL => crate::upload_dialogs::show_shorten_url(task, cx),
         HotkeyType::StopUploads => crate::upload::stop_all(cx),
-        HotkeyType::OpenImageHistory => crate::history::open_image_history(cx),
+        HotkeyType::OpenImageHistory => {}
         HotkeyType::OpenMainWindow => crate::main_window::activate(cx),
         HotkeyType::InspectWindow => crate::inspect_window::show(cx),
         HotkeyType::OpenScreenshotsFolder => {

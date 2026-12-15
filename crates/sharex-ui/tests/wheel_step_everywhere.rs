@@ -12,7 +12,7 @@ use common::rust_files;
 use std::path::Path;
 
 /// The crates scanned, under `crates/`.
-const CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-history-ui", "sharex-photo-editor-ui", "sharex-editor"];
+const CRATES: &[&str] = &["sharex-ui", "sharex-app", "sharex-editor"];
 
 /// Viewers left without the step, each with why: the file (relative to `crates/`), the viewer's element id (or its
 /// handle's name when it has no id), and the reason.

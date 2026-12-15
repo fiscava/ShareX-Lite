@@ -30,7 +30,6 @@ sharex-core = { path = "crates/sharex-core" }
 sharex-ipc = { path = "crates/sharex-ipc" }
 sharex-app = { path = "crates/sharex-app" }
 sharex-history = { path = "crates/sharex-history" }
-sharex-history-ui = { path = "crates/sharex-history-ui" }
 sharex-uploaders = { path = "crates/sharex-uploaders" }
 sharex-session = { path = "crates/sharex-session" }
 sharex-record = { path = "crates/sharex-record" }

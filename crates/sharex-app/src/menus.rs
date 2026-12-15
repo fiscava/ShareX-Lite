@@ -76,9 +76,6 @@ pub fn navigation(cx: &App) -> Vec<NavSection> {
         v.push(command(tr(m::MainMenuBuilder_CustomUploaderSettings), i::CUSTOM_UPLOADER_SETTINGS, |cx: &mut App| crate::custom_uploader_settings::open(cx)));
     }
     v.push(command(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
-    v.push(command(tr(m::MainMenuBuilder_History), i::HISTORY, job(HotkeyType::OpenHistory)));
-    v.push(command(tr(m::MainMenuBuilder_ImageHistory), i::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
-    v.push(command(tr(m::MainMenuBuilder_Stats), i::BAR_CHART, |cx: &mut App| crate::history::open_stats(cx)));
     v.push(menu(tr(m::MainMenuBuilder_Debug), i::BUG, debug_menu));
     v.push(command(tr(m::MainMenuBuilder_Donate), i::HEART, |_| open_url("https://getsharex.com/donate")));
     v.push(command(tr(m::MainMenuBuilder_FollowShareX), i::FOLLOW, |_| open_url("https://x.com/ShareX")));
@@ -834,8 +831,6 @@ pub fn tray_menu(cx: &App) -> Vec<FlyoutEntry> {
     }
     v.push(FlyoutEntry::Separator);
     v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ScreenshotsFolder), i::SCREENSHOTS_FOLDER, job(HotkeyType::OpenScreenshotsFolder)));
-    v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_History), i::HISTORY, job(HotkeyType::OpenHistory)));
-    v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_ImageHistory), i::IMAGE_HISTORY, job(HotkeyType::OpenImageHistory)));
     v.push(FlyoutEntry::Separator);
     if shows_restart_as_admin(std::env::consts::OS) {
         v.push(FlyoutEntry::item(tr(m::MainMenuBuilder_RestartAsAdministrator), i::RESTART_AS_ADMIN, |cx| crate::restart(true, cx)));

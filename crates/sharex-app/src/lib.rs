@@ -42,7 +42,6 @@ pub mod file_exist_window;
 pub mod clipboard_viewer_window;
 pub mod color_picker_window;
 pub mod hash_checker_window;
-pub mod history;
 pub mod hotkey_settings;
 pub mod hotkey_snippets;
 pub mod hotkeys;

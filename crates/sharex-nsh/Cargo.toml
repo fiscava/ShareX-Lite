@@ -23,3 +23,9 @@ nsh-platform-macos.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows.workspace = true
+
+[dev-dependencies]
+# The SXLIP002 backend the unified main window draws over. The bridge test proves the data path the
+# grid will use before any of the UI exists.
+sharex-history.workspace = true
+chrono.workspace = true

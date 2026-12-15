@@ -75,7 +75,6 @@ pub mod mouse_highlighter_settings;
 pub mod notification;
 pub mod network_monitor_window;
 pub mod oauth_listener_window;
-pub mod ocr_window;
 pub mod pin_to_screen;
 pub mod recent_tasks;
 pub mod remote_storage_browser;

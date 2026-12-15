@@ -37,7 +37,6 @@ sharex-session = { path = "crates/sharex-session" }
 sharex-record = { path = "crates/sharex-record" }
 sharex-tools = { path = "crates/sharex-tools" }
 sharex-image-effects = { path = "crates/sharex-image-effects" }
-sharex-ocr = { path = "crates/sharex-ocr" }
 sharex-onnx = { path = "crates/sharex-onnx" }
 sharex-photo-editor = { path = "crates/sharex-photo-editor" }
 sharex-photo-editor-ui = { path = "crates/sharex-photo-editor-ui" }

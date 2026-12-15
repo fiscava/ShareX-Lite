@@ -969,31 +969,6 @@ impl Pages {
         Page { id: "capture", level: 0, icon: i::CAMERA, title: s(m::TaskSettingsWindow_Capture), cards }
     }
 
-    /// `BuildOcrPage`: the OCR options, under the capture override. Copying the text automatically is the window's
-    /// option, so it is disabled while OCR runs silently (`BindEnabled(autoCopy, silent, invert: true)`).
-    fn ocr_page(&self) -> Page {
-        const SECTION: &str = "UseDefaultCaptureSettings";
-        const SILENT: &str = "CaptureSettings.OCROptions.Silent";
-        let t = self.t;
-        let auto_copy = self
-            .check(m::TaskSettingsWindow_AutomaticallyCopyResultsToClipboard, "CaptureSettings.OCROptions.AutoCopy", None)
-            .enabled_when(move |cx| t.overrides(SECTION, cx) && !t.get(SILENT, cx).as_bool().unwrap_or(false));
-        Page {
-            id: "capture-ocr",
-            level: 0,
-            icon: i::TEXT_RECOGNITION,
-            title: s(m::TaskSettingsWindow_OCR),
-            cards: vec![Card::new(
-                s(m::TaskSettingsWindow_OpticalCharacterRecognition),
-                vec![
-                    self.check(m::TaskSettingsWindow_ProcessOCRSilently, SILENT, Some(SECTION)),
-                    auto_copy,
-                    self.check(m::TaskSettingsWindow_CloseOCRWindowAfterOpeningServiceLink, "CaptureSettings.OCROptions.CloseWindowAfterOpeningServiceLink", Some(SECTION)),
-                ],
-            )],
-        }
-    }
-
     fn region_page(&self) -> Page {
         const SECTION: &str = "UseDefaultCaptureSettings";
         let g = Some(SECTION);
@@ -2395,7 +2370,6 @@ fn pages(
     pages.push(p.capture_page(ui));
     pages.push(child(p.region_page()));
     pages.push(child(p.screen_recorder_page(ui, cx)));
-    pages.push(child(p.ocr_page()));
     pages.push(p.upload_page(cx));
     pages.push(child(p.file_naming_page()));
     pages.push(child(p.clipboard_page()));
@@ -2900,7 +2874,7 @@ mod tests {
         // and buttons included (#722). The pages built from `Row`s, for a hotkey: every row but the override check
         // box has an enabled condition. (Custom rows take theirs on render.)
         let pages = Pages { t: Target::Hotkey(0) };
-        for page in [pages.region_page(), pages.thumbnail_page(), pages.file_naming_page(), pages.advanced_page(), pages.image_effects_page(), pages.ocr_page(), pages.clipboard_page()] {
+        for page in [pages.region_page(), pages.thumbnail_page(), pages.file_naming_page(), pages.advanced_page(), pages.image_effects_page(), pages.clipboard_page()] {
             let overrides = [tr(m::TaskSettingsWindow_OverrideAdvancedSettings).to_string()];
             for (label, gated) in gated_rows(&page) {
                 assert!(gated || overrides.contains(&label), "{}: {label}", page.id);

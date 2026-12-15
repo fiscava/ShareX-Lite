@@ -995,19 +995,9 @@ fn after_actions(item: TaskItem, encoded: Option<sharex_imaging::Encoded>, delet
     {
         crate::analyze_image_window::show_image((*image).clone(), &task, cx);
     }
-    // `DoOCR`: the OCR window on the task's image (or the silent OCR), which the task waits for before it uploads.
-    if task.after_capture_job.contains(AfterCaptureTasks::DoOCR)
-        && let Some(image) = item.image.clone()
-    {
-        list_task(&item, cx);
-        let rest = task.clone();
-        let on_closed: crate::ocr_window::OnClosed = Box::new(move |_, cx| {
-            if still_listed(item.id, cx) {
-                after_ocr(item, encoded, delete_path, metadata, rest, cx);
-            }
-        });
-        crate::ocr_window::ocr_image((*image).clone(), None, task, Some(on_closed), cx);
-        return;
+    // `DoOCR`: OCR is stripped in ShareX-Lite; keep this hook point for future re-addition.
+    if task.after_capture_job.contains(AfterCaptureTasks::DoOCR) {
+        let _ = item.image.as_ref();
     }
     after_ocr(item, encoded, delete_path, metadata, task, cx);
 }
@@ -1194,23 +1184,10 @@ pub fn add_to_history_with_tags(
             history_item.tags.insert(k.clone(), Some(v.clone()));
         }
     }
-    // `StartHistoryOCR`: with Save OCR text to history, a captured image's text goes in the `OCR` tag, on one line so
-    // it stays one line in the tag editor.
-    let ocr_image = (state.config.history_save_ocr_text && item.data_kind == sharex_uploaders::DataKind::Image).then(|| item.image.clone()).flatten();
+    // `StartHistoryOCR`: history_save_ocr_text is a no-op while OCR is stripped.
+    let _ = state.config.history_save_ocr_text;
     let path = state.paths.history_file();
     std::thread::spawn(move || {
-        if let Some(image) = ocr_image {
-            match sharex_ocr::recognize(&image) {
-                Ok(result) => {
-                    let text = result.text(true, true, " ");
-                    if !text.trim().is_empty() {
-                        history_item.tags.insert("OCR".into(), Some(text));
-                    }
-                }
-                // The item is still added without its text, e.g. when the OCR models are missing.
-                Err(e) => log::error!("OCR for history failed: {e:#}"),
-            }
-        }
         let result = sharex_history::History::open(&path).and_then(|mut h| h.append(std::slice::from_mut(&mut history_item)));
         if let Err(e) = result {
             log::error!("adding to the history failed: {e:#}");

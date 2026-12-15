@@ -170,7 +170,6 @@ pub(super) enum Command {
     GoogleLens,
     BingVisualSearch,
     QrCode,
-    Ocr,
     /// `UploadInfoManager.CombineImages(orientation)`: combines the selected images with this orientation.
     CombineImages(sharex_core::settings::ImageCombinerOrientation),
     ShowResponse,
@@ -333,7 +332,6 @@ pub(super) fn task_menu(input: &MenuInput) -> Vec<Node> {
     add(idle && s.url, item(Command::GoogleLens, tr(m::MainWindow_SearchWithGoogleLens), i::SEARCH));
     add(idle && s.url, item(Command::BingVisualSearch, tr(m::MainWindow_SearchWithBingVisualSearch), i::INSPECT_WINDOW));
     add(idle && s.url, item(Command::QrCode, tr(m::MainWindow_ShowQRCode), i::QR_CODE));
-    add(idle && s.image_file, item(Command::Ocr, tr(m::MainWindow_OCRImage), i::TEXT_RECOGNITION));
     add(idle && all.iter().filter(|x| x.image_file).count() > 1, menu(Submenu::CombineImages, tr(m::MainWindow_CombineImagesDialog), i::COMBINE, combine_images_menu()));
     add(idle && s.response, item(Command::ShowResponse, tr(m::MainWindow_ShowResponse), i::FILE_TEXT));
     v.push(Node::Separator);
@@ -1002,13 +1000,6 @@ impl MainWindow {
             Command::QrCode => {
                 if let Some((t, _)) = first.filter(|(_, s)| s.url) {
                     crate::qr_code_window::show(crate::qr_code_window::Start::Text(t.url.clone().unwrap_or_default()), cx);
-                }
-            }
-            // `UploadInfoManager.OCRImage`: `TaskHelpers.OCRImage(filePath)` with the default task settings.
-            Command::Ocr => {
-                if let Some((t, _)) = first.filter(|(_, s)| s.image_file) {
-                    let task = AppState::get(cx).default_task_settings();
-                    crate::ocr_window::ocr_file(file(t), task, cx);
                 }
             }
             // `UploadInfoManager.TrimVideo`: `OpenVideoTrimmer` with the first selected task's video file. The tasks

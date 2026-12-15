@@ -8239,7 +8239,6 @@ dependencies = [
  "sharex-imaging",
  "sharex-l10n",
  "sharex-media",
- "sharex-ocr",
  "sharex-photo-editor",
  "sharex-photo-editor-ui",
  "sharex-record",
@@ -8417,16 +8416,6 @@ dependencies = [
  "log",
  "windows 0.101.0",
  "windows-core 0.101.0",
-]
-
-[[package]]
-name = "sharex-ocr"
-version = "0.2.1"
-dependencies = [
- "anyhow",
- "image",
- "ort",
- "sharex-onnx",
 ]
 
 [[package]]

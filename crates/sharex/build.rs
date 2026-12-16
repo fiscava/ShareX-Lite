@@ -1,4 +1,4 @@
-//! Embeds the ShareX icon (resource 1, which GPUI uses for its windows) and the version information in the Windows
+//! Embeds the ShareX icon (resource 1, which NSH uses for its windows) and the version information in the Windows
 //! executable, and has the Windows loader take its imported DLLs from System32 only.
 
 fn main() {
@@ -12,10 +12,8 @@ fn main() {
     }
     #[cfg(windows)]
     {
-        let icon = "../sharex-app/assets/ShareX.ico";
+        let icon = "assets/ShareX.ico";
         println!("cargo:rerun-if-changed={icon}");
-        // GPUI Fast (`gpui-fast-windows`, enabled by GPUI Kit 1.0) embeds the application manifest (Common Controls 6,
-        // per-monitor v2 DPI awareness, Windows 10 compatibility and the segment heap), so do not embed a second one here.
         let mut res = winresource::WindowsResource::new();
         res.set_icon(icon).set("FileDescription", "ShareX").set("ProductName", "ShareX");
         if let Err(e) = res.compile() {

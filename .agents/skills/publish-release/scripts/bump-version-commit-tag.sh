@@ -14,7 +14,7 @@ Options:
   --version <X.Y.Z>                  Set explicit release version instead of bumping
   --no-bump                          Keep current version (no bump); commit/push/tag as-is
   --summary <text>                   Conventional Commit header (default: "chore(release): v<version>")
-  --branch <name>                    Require current branch name (default: rust)
+  --branch <name>                    Require current branch name (default: main)
   --yes                              Skip confirmation prompt
   --dry-run                          Print actions without changing git state or files
   --no-tag                           Skip tag creation/push
@@ -144,7 +144,7 @@ BUMP_ARG=""
 EXPLICIT_VERSION=""
 NO_BUMP=0
 SUMMARY=""
-REQUIRED_BRANCH="rust"
+REQUIRED_BRANCH="main"
 AUTO_YES=0
 DRY_RUN=0
 NO_TAG=0
@@ -325,6 +325,9 @@ fi
 git add Cargo.toml
 if [[ -f "Cargo.lock" ]]; then
   git add Cargo.lock
+fi
+if [[ -f "CHANGELOG.md" ]] && [[ -n "$(git status --porcelain -- CHANGELOG.md)" ]]; then
+  git add CHANGELOG.md
 fi
 
 if git diff --cached --quiet; then

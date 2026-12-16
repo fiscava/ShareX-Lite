@@ -78,3 +78,11 @@ ShareX-Lite 44db6648d (Native Shell) against ShareX Rust 3e668af58 (GPUI) on Hyp
 [`results-2026-12-16.json`](results-2026-12-16.json).
 
 ![ShareX Rust vs ShareX-Lite region capture](results-2026-12-16.png)
+
+## Results, 16 December 2026: three apps
+
+ShareX-Lite 8612a683a (Native Shell, with the thumbnail worker pool), ShareX Rust 3e668af58 (GPUI) and ShareX Avalonia
+640199c44 (cross-platform branch, .NET 11 self-contained ReadyToRun). Every sample is in
+[`results-2026-12-16-three-apps.json`](results-2026-12-16-three-apps.json).
+
+![ShareX Avalonia vs ShareX Rust vs ShareX-Lite region capture](results-2026-12-16-three-apps.png)

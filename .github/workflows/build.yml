@@ -1,6 +1,6 @@
 name: Release
 
-# Builds and packages ShareX-Rust across Windows (x64, arm64), macOS (arm64), and Linux (x64, arm64).
+# Builds and packages ShareX-Lite across Windows (x64, arm64), macOS (arm64), and Linux (x64, arm64).
 # Runs on tagged releases (`vX.Y.Z`) or manual workflow_dispatch (with `dry_run: true` by default so test runs
 # stage downloadable run artifacts and checksums without creating a GitHub Release).
 on:
@@ -93,11 +93,11 @@ jobs:
               echo "Error: tag '${GITHUB_REF_NAME}' does not match Cargo.toml [workspace.package] version '$cargo_version'." >&2
               exit 1
             fi
-            # A release is built only from a commit that is on rust: a tag can be pushed on any commit, and the
-            # build of a tag is the one that gets signed. "identical" or "behind" means rust holds the commit.
-            on_rust="$(gh api "repos/${GITHUB_REPOSITORY}/compare/rust...${GITHUB_SHA}" --jq .status)"
-            if [[ "$on_rust" != "identical" && "$on_rust" != "behind" ]]; then
-              echo "Error: tag '${GITHUB_REF_NAME}' points at ${GITHUB_SHA}, which is not on rust ($on_rust)." >&2
+            # A release is built only from a commit that is on main: a tag can be pushed on any commit, and the
+            # build of a tag is the one that gets published. "identical" or "behind" means main holds the commit.
+            on_main="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
+            if [[ "$on_main" != "identical" && "$on_main" != "behind" ]]; then
+              echo "Error: tag '${GITHUB_REF_NAME}' points at ${GITHUB_SHA}, which is not on main ($on_main)." >&2
               exit 1
             fi
             version="$tag_ver"
@@ -171,17 +171,6 @@ jobs:
             Write-Host "lld-link.exe not found; falling back to MSVC link.exe"
           }
 
-      # A release tag builds from nothing that another run left behind: a cache can be written by any workflow run on
-      # rust, and what a release builds is what gets signed. Runs by hand keep the caches.
-      - name: Cache ONNX Runtime binaries
-        if: needs.prepare.outputs.is_tag != 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/AppData/Local/sharex-build/onnxruntime
-          key: onnxruntime-Windows-${{ matrix.arch }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
-          restore-keys: |
-            onnxruntime-Windows-${{ matrix.arch }}-
-
       - if: needs.prepare.outputs.is_tag != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -200,7 +189,7 @@ jobs:
           # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
           SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
         run: |
-          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger --locked
 
       - name: Smoke check x64 binary
         if: matrix.arch == 'x64'
@@ -225,12 +214,7 @@ jobs:
           path: |
             target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/sharex.exe
             target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/sharex-trigger.exe
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/sharex-native-messaging-host.exe
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/*.dll
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/host-manifest-*.json
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/ShareX_File_Icon.ico
             target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/Licenses/
-            target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}/Models/
           if-no-files-found: error
           retention-days: 3
 
@@ -287,22 +271,6 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $extract "$name\bin\ffmpeg.exe") -Destination (Join-Path $env:PREBUILT "ffmpeg.exe") -Force
           Copy-Item -LiteralPath (Join-Path $extract "$name\LICENSE.txt") -Destination (Join-Path $env:PREBUILT "Licenses\FFmpeg_license.txt") -Force
 
-      # ONNX Runtime and DirectML come from Microsoft's NuGet packages with Microsoft's own signature. They are shipped
-      # as they are: the ShareX certificate signs ShareX's executables only, and a library that has lost Microsoft's
-      # signature, or never had it, does not go into a release.
-      - name: Check the Microsoft libraries carry Microsoft's signature
-        shell: pwsh
-        run: |
-          $dir = $env:PREBUILT
-          foreach ($name in @("onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll")) {
-            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir $name)
-            $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { "no signer" }
-            if ($signature.Status -ne "Valid" -or $subject -notmatch "(^|, )O=Microsoft Corporation(,|$)") {
-              throw "${name}: signature $($signature.Status), signed by $subject"
-            }
-            Write-Host "${name}: signed by $subject"
-          }
-
       - name: Ensure Inno Setup 6 is installed
         shell: pwsh
         run: |
@@ -356,10 +324,10 @@ jobs:
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ShareX-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}
+          name: ShareX-Lite-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}
           path: |
-            ${{ runner.temp }}\package\ShareX-${{ needs.prepare.outputs.version }}-setup-${{ matrix.arch }}.exe
-            ${{ runner.temp }}\package\ShareX-${{ needs.prepare.outputs.version }}-portable-${{ matrix.arch }}.zip
+            ${{ runner.temp }}\package\ShareX-Lite-${{ needs.prepare.outputs.version }}-setup-${{ matrix.arch }}.exe
+            ${{ runner.temp }}\package\ShareX-Lite-${{ needs.prepare.outputs.version }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   macos:
@@ -389,16 +357,6 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
 
-      # As on Windows: a release tag builds without caches.
-      - name: Cache ONNX Runtime binaries
-        if: needs.prepare.outputs.is_tag != 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/sharex-build/onnxruntime
-          key: onnxruntime-macOS-${{ matrix.arch }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
-          restore-keys: |
-            onnxruntime-macOS-${{ matrix.arch }}-
-
       - if: needs.prepare.outputs.is_tag != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -417,7 +375,7 @@ jobs:
           # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
           SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
         run: |
-          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger --locked
 
       - name: Import signing certificate
         if: env.HAS_SIGNING_CERTIFICATE == 'true'
@@ -445,27 +403,27 @@ jobs:
             { echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8"; echo "MACOS_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"; echo "MACOS_NOTARY_ISSUER=$MACOS_NOTARY_ISSUER"; } >> "$GITHUB_ENV"
           fi
 
-      - name: Package ShareX.app (.dmg and .zip)
+      - name: Package ShareX-Lite.app (.dmg and .zip)
         run: |
           ./packaging/macos/package-macos.sh \
             --prebuilt-dir "target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}" \
             --version "${{ needs.prepare.outputs.version }}" \
             "${{ matrix.arch }}" \
             "$RUNNER_TEMP/package"
-          ditto -x -k "$RUNNER_TEMP/package/ShareX-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.zip" "$RUNNER_TEMP/app"
-          plutil -lint "$RUNNER_TEMP/app/ShareX.app/Contents/Info.plist"
-          codesign --verify --strict --deep "$RUNNER_TEMP/app/ShareX.app"
-          hdiutil verify "$RUNNER_TEMP/package/ShareX-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.dmg"
-          if xcrun stapler validate -q "$RUNNER_TEMP/app/ShareX.app" 2>/dev/null; then
-            spctl --assess --type execute --verbose "$RUNNER_TEMP/app/ShareX.app"
+          ditto -x -k "$RUNNER_TEMP/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.zip" "$RUNNER_TEMP/app"
+          plutil -lint "$RUNNER_TEMP/app/ShareX-Lite.app/Contents/Info.plist"
+          codesign --verify --strict --deep "$RUNNER_TEMP/app/ShareX-Lite.app"
+          hdiutil verify "$RUNNER_TEMP/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}.dmg"
+          if xcrun stapler validate -q "$RUNNER_TEMP/app/ShareX-Lite.app" 2>/dev/null; then
+            spctl --assess --type execute --verbose "$RUNNER_TEMP/app/ShareX-Lite.app"
           fi
-          "$RUNNER_TEMP/app/ShareX.app/Contents/MacOS/sharex" --version
-          "$RUNNER_TEMP/app/ShareX.app/Contents/MacOS/sharex-trigger" --version
+          "$RUNNER_TEMP/app/ShareX-Lite.app/Contents/MacOS/sharex" --version
+          "$RUNNER_TEMP/app/ShareX-Lite.app/Contents/MacOS/sharex-trigger" --version
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ShareX-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}
+          name: ShareX-Lite-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/package/*.dmg
             ${{ runner.temp }}/package/*.zip
@@ -526,9 +484,18 @@ jobs:
           if command -v apt-get >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends \
-              gcc g++ clang mold libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
-              libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libgbm-dev libegl-dev \
-              libssl-dev libzstd-dev libasound2-dev libvulkan1 desktop-file-utils
+              gcc g++ clang mold pkg-config meson ninja-build wayland-protocols libgtk-4-dev \
+              libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev \
+              libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev \
+              libssl-dev libzstd-dev desktop-file-utils
+            if ! pkg-config --exists gtk4-layer-shell-0; then
+              git clone --depth 1 --branch v1.1.0 https://github.com/wmww/gtk4-layer-shell.git "$RUNNER_TEMP/gtk4-layer-shell"
+              meson setup "$RUNNER_TEMP/gtk4-layer-shell/build" "$RUNNER_TEMP/gtk4-layer-shell" \
+                --prefix=/usr -Dexamples=false -Ddocs=false -Dtests=false -Dintrospection=false -Dvapi=false
+              ninja -C "$RUNNER_TEMP/gtk4-layer-shell/build"
+              sudo ninja -C "$RUNNER_TEMP/gtk4-layer-shell/build" install
+              sudo ldconfig
+            fi
           else
             echo "Non-Debian host: using preinstalled system dependencies"
           fi
@@ -539,16 +506,6 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ steps.target.outputs.target }}
-
-      # As on Windows: a release tag builds without caches.
-      - name: Cache ONNX Runtime binaries
-        if: needs.prepare.outputs.is_tag != 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/sharex-build/onnxruntime
-          key: onnxruntime-Linux-${{ matrix.arch }}-${{ hashFiles('crates/sharex-onnx/build.rs') }}
-          restore-keys: |
-            onnxruntime-Linux-${{ matrix.arch }}-
 
       - if: needs.prepare.outputs.is_tag != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -567,7 +524,7 @@ jobs:
           # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
           SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
         run: |
-          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ steps.target.outputs.target }}" -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ steps.target.outputs.target }}" -p sharex -p sharex-trigger --locked
 
       - name: Install Linux packaging tools
         run: |
@@ -617,7 +574,7 @@ jobs:
             --arch "${{ matrix.arch }}" \
             --package "$RUNNER_TEMP/package"
           ./packaging/linux/package-linux.sh \
-            "$RUNNER_TEMP/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz" \
+            "$RUNNER_TEMP/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz" \
             "$RUNNER_TEMP/package"
 
       - name: Smoke check tarball, .deb, and AppImage
@@ -627,34 +584,34 @@ jobs:
 
           rm -rf "$RUNNER_TEMP/tar-extract" "$RUNNER_TEMP/local" "$RUNNER_TEMP/fakehome" "$RUNNER_TEMP/appimage-check"
           mkdir -p "$RUNNER_TEMP/tar-extract" "$RUNNER_TEMP/fakehome/.config"
-          tar -C "$RUNNER_TEMP/tar-extract" -xzf "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.tar.gz"
+          tar -C "$RUNNER_TEMP/tar-extract" -xzf "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.tar.gz"
           HOME="$RUNNER_TEMP/fakehome" XDG_CONFIG_HOME="$RUNNER_TEMP/fakehome/.config" PREFIX="$RUNNER_TEMP/local" \
-            "$RUNNER_TEMP/tar-extract/ShareX-${ver}-linux-${arch}/install.sh"
-          "$RUNNER_TEMP/local/bin/sharex" --version
-          "$RUNNER_TEMP/local/bin/sharex-trigger" --version
-          test -x "$RUNNER_TEMP/local/lib/sharex/app/ffmpeg"
-          test -f "$RUNNER_TEMP/local/lib/sharex/app/Licenses/FFmpeg_license.txt"
-          "$RUNNER_TEMP/local/lib/sharex/app/ffmpeg" -version >/dev/null
+            "$RUNNER_TEMP/tar-extract/ShareX-Lite-${ver}-linux-${arch}/install.sh"
+          "$RUNNER_TEMP/local/bin/sharex-lite" --version
+          "$RUNNER_TEMP/local/bin/sharex-lite-trigger" --version
+          test -x "$RUNNER_TEMP/local/lib/sharex-lite/app/ffmpeg"
+          test -f "$RUNNER_TEMP/local/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
+          "$RUNNER_TEMP/local/lib/sharex-lite/app/ffmpeg" -version >/dev/null
 
           if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get install -yq "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.deb"
-            /usr/bin/sharex --version
-            /usr/bin/sharex-trigger --version
-            test ! -e /usr/lib/sharex/app/ffmpeg
-            test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+            sudo apt-get install -yq "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.deb"
+            /usr/bin/sharex-lite --version
+            /usr/bin/sharex-lite-trigger --version
+            test ! -e /usr/lib/sharex-lite/app/ffmpeg
+            test ! -e /usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt
             command -v ffmpeg >/dev/null
-            sudo apt-get remove -yq sharex
+            sudo apt-get remove -yq sharex-lite
           else
-            ar t "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.deb" | grep -q '^data\.tar'
+            ar t "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.deb" | grep -q '^data\.tar'
           fi
 
           mkdir -p "$RUNNER_TEMP/appimage-check"
-          (cd "$RUNNER_TEMP/appimage-check" && "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.AppImage" --appimage-extract >/dev/null)
+          (cd "$RUNNER_TEMP/appimage-check" && "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.AppImage" --appimage-extract >/dev/null)
           "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun" --version
           "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun" --trigger --version
-          test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex/app/ffmpeg"
-          test -f "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
-          "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex/app/ffmpeg" -version >/dev/null
+          test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex-lite/app/ffmpeg"
+          test -f "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
+          "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex-lite/app/ffmpeg" -version >/dev/null
 
       - name: Verify .rpm installation on Fedora
         run: |
@@ -664,37 +621,37 @@ jobs:
             if [ "${{ env.HAS_LINUX_GPG_KEY }}" = "true" ]; then
               docker run --rm -v "$RUNNER_TEMP/package:/package:ro" fedora:latest bash -euo pipefail -c '
                 rpmkeys --import /package/RPM-GPG-KEY-ShareX.asc
-                rpmkeys -K "/package/ShareX-$0-linux-$1.rpm"
-                dnf install -yq "/package/ShareX-$0-linux-$1.rpm"
-                /usr/bin/sharex --version
-                /usr/bin/sharex-trigger --version
-                test ! -e /usr/lib/sharex/app/ffmpeg
-                test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+                rpmkeys -K "/package/ShareX-Lite-$0-linux-$1.rpm"
+                dnf install -yq "/package/ShareX-Lite-$0-linux-$1.rpm"
+                /usr/bin/sharex-lite --version
+                /usr/bin/sharex-lite-trigger --version
+                test ! -e /usr/lib/sharex-lite/app/ffmpeg
+                test ! -e /usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt
                 command -v ffmpeg >/dev/null
               ' "$ver" "$arch"
             else
               docker run --rm -v "$RUNNER_TEMP/package:/package:ro" fedora:latest bash -euo pipefail -c '
-                dnf install -yq "/package/ShareX-$0-linux-$1.rpm"
-                /usr/bin/sharex --version
-                /usr/bin/sharex-trigger --version
-                test ! -e /usr/lib/sharex/app/ffmpeg
-                test ! -e /usr/lib/sharex/app/Licenses/FFmpeg_license.txt
+                dnf install -yq "/package/ShareX-Lite-$0-linux-$1.rpm"
+                /usr/bin/sharex-lite --version
+                /usr/bin/sharex-lite-trigger --version
+                test ! -e /usr/lib/sharex-lite/app/ffmpeg
+                test ! -e /usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt
                 command -v ffmpeg >/dev/null
               ' "$ver" "$arch"
             fi
           else
-            file "$RUNNER_TEMP/package/ShareX-${ver}-linux-${arch}.rpm" | grep -qi 'RPM'
+            file "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.rpm" | grep -qi 'RPM'
           fi
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}
+          name: ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}
           path: |
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.deb
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.rpm
-            ${{ runner.temp }}/package/ShareX-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.AppImage
+            ${{ runner.temp }}/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.deb
+            ${{ runner.temp }}/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.rpm
+            ${{ runner.temp }}/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
 
       - name: Upload RPM GPG public key
@@ -739,7 +696,7 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: Output
-          pattern: ShareX-*
+          pattern: ShareX-Lite-*
           merge-multiple: true
 
       - name: Download the RPM signing key
@@ -748,42 +705,6 @@ jobs:
           path: Output
           pattern: RPM-GPG-KEY-*
           merge-multiple: true
-
-      # The manifest of the release: the one file the updater reads before it installs anything. It is written here
-      # and signed by .github/workflows/sign-release.yml, so the signing key never comes near the build.
-      - name: Generate the release manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # The tag and the version are read from the environment and are never written into the script: a value
-          # that is read from the environment cannot become a command.
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          version="$RELEASE_VERSION"
-          if [[ "$version" == *-* ]]; then
-            channel="prerelease"
-          else
-            channel="stable"
-          fi
-
-          # The number of the manifest only ever grows, over every channel: every release of the repository takes the
-          # next one. The release of this tag is not counted, so running the workflow again for the same tag gives
-          # the same manifest.
-          #
-          # The ids are collected first and counted afterwards: a call that fails has to fail the job, and the count
-          # of a pipe is the count of the end of the pipe, which is zero even when the call failed.
-          release_ids="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.tag_name != env.RELEASE_TAG) | .id')"
-          others="$(printf '%s\n' "$release_ids" | sed '/^[[:space:]]*$/d' | wc -l | tr -d '[:space:]')"
-          seq=$((others + 1))
-
-          python3 scripts/build-release-manifest.py \
-            --dir Output \
-            --version "$version" \
-            --seq "$seq" \
-            --channel "$channel" \
-            --key-id sharex-release-2026-01 \
-            --min-updater-version 0.1.0 \
-            --out Output/sharex-release.json
 
       - name: Create release body and SHA256 table
         env:
@@ -802,7 +723,7 @@ jobs:
 
           {
             if [[ "$IS_TAG" == "true" ]]; then
-              printf '**Changelog:** https://getsharex.com/changelog#%s\n\n' "$RELEASE_TAG"
+              printf '**Changelog:** https://github.com/%s/blob/%s/CHANGELOG.md\n\n' "$GITHUB_REPOSITORY" "$RELEASE_TAG"
             fi
             printf '| File | SHA256 |\n| --- | --- |\n%s\n' "$table"
           } > RELEASE_BODY.md
@@ -824,7 +745,7 @@ jobs:
           repository: ${{ github.repository }}
           token: ${{ github.token }}
           tag_name: ${{ github.ref_name }}
-          name: ShareX ${{ needs.prepare.outputs.version }}
+          name: ShareX-Lite ${{ needs.prepare.outputs.version }}
           body_path: RELEASE_BODY.md
           draft: true
           prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}

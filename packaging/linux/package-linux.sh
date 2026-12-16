@@ -38,7 +38,7 @@ nfpm="${NFPM:-nfpm}"
 appimagetool="${APPIMAGETOOL:-appimagetool}"
 
 name="$(basename "$tarball" .tar.gz)"
-[[ "$name" =~ ^ShareX-([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)-linux-(x64|arm64)$ ]] || {
+[[ "$name" =~ ^ShareX-Lite-([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)-linux-(x64|arm64)$ ]] || {
   echo "Unexpected package name: $name" >&2
   exit 2
 }
@@ -60,113 +60,87 @@ chmod -R u+rwX,go+rX "$staging/root"
 
 # Build the AppImage tree before stripping bundled FFmpeg from the .deb/.rpm staging root:
 # portable/AppImage builds ship FFmpeg beside sharex, while .deb/.rpm depend on the distro package.
-appdir="$staging/ShareX.AppDir"
+appdir="$staging/ShareX-Lite.AppDir"
 mkdir -p "$appdir"
 cp -a "$staging/root/usr" "$appdir/usr"
-[ -x "$appdir/usr/lib/sharex/app/ffmpeg" ] || { echo "Missing bundled ffmpeg in tarball for AppImage" >&2; exit 1; }
-[ -f "$appdir/usr/lib/sharex/app/Licenses/FFmpeg_license.txt" ] || { echo "Missing bundled FFmpeg_license.txt in tarball for AppImage" >&2; exit 1; }
-rm -f "$appdir/usr/bin/sharex" "$appdir/usr/bin/sharex-trigger"
-rm -rf "$appdir/usr/lib/mozilla"
-ln -s ../lib/sharex/app/sharex "$appdir/usr/bin/sharex"
-ln -s ../lib/sharex/app/sharex-trigger "$appdir/usr/bin/sharex-trigger"
-sed 's|/usr/bin/sharex|sharex|' "$staging/root/usr/share/applications/sharex.desktop" >"$appdir/sharex.desktop"
-cp -a "$staging/root/usr/share/icons/hicolor/256x256/apps/sharex.png" "$appdir/sharex.png"
-ln -s sharex.png "$appdir/.DirIcon"
+[ -x "$appdir/usr/lib/sharex-lite/app/ffmpeg" ] || { echo "Missing bundled ffmpeg in tarball for AppImage" >&2; exit 1; }
+[ -f "$appdir/usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt" ] || { echo "Missing bundled FFmpeg_license.txt in tarball for AppImage" >&2; exit 1; }
+rm -f "$appdir/usr/bin/sharex-lite" "$appdir/usr/bin/sharex-lite-trigger"
+ln -s ../lib/sharex-lite/app/sharex "$appdir/usr/bin/sharex-lite"
+ln -s ../lib/sharex-lite/app/sharex-trigger "$appdir/usr/bin/sharex-lite-trigger"
+sed 's|/usr/bin/sharex-lite|sharex-lite|' "$staging/root/usr/share/applications/sharex-lite.desktop" >"$appdir/sharex-lite.desktop"
+cp -a "$staging/root/usr/share/icons/hicolor/256x256/apps/sharex-lite.png" "$appdir/sharex-lite.png"
+ln -s sharex-lite.png "$appdir/.DirIcon"
 cat >"$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 here="$(dirname "$(readlink -f "$0")")"
-if [ "${1:-}" = "--browser-host" ]; then
-  shift
-  exec "$here/usr/lib/sharex/app/sharex-native-messaging-host" "$@"
-fi
 if [ "${1:-}" = "--trigger" ]; then
   shift
-  exec "$here/usr/lib/sharex/app/sharex-trigger" "$@"
+  exec "$here/usr/lib/sharex-lite/app/sharex-trigger" "$@"
 fi
-exec "$here/usr/lib/sharex/app/sharex" "$@"
+exec "$here/usr/lib/sharex-lite/app/sharex" "$@"
 APPRUN
 chmod +x "$appdir/AppRun"
 chmod -R u+rwX,go+rX "$appdir"
 
-rm -f "$staging/root/usr/lib/sharex/app/ffmpeg" "$staging/root/usr/lib/sharex/app/Licenses/FFmpeg_license.txt"
+rm -f "$staging/root/usr/lib/sharex-lite/app/ffmpeg" "$staging/root/usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
 
 license_entry=""
-if [ -f "$staging/root/usr/share/licenses/sharex/LICENSE.txt" ]; then
+if [ -f "$staging/root/usr/share/licenses/sharex-lite/LICENSE.txt" ]; then
   license_entry=$(cat <<EOF
-  - src: $staging/root/usr/share/licenses/sharex/LICENSE.txt
-    dst: /usr/share/licenses/sharex/LICENSE.txt
+  - src: $staging/root/usr/share/licenses/sharex-lite/LICENSE.txt
+    dst: /usr/share/licenses/sharex-lite/LICENSE.txt
 EOF
 )
 fi
 
 cat >"$staging/nfpm.yaml" <<NFPM
-name: sharex
+name: sharex-lite
 arch: $nfpm_arch
 platform: linux
 version: $version
 prerelease: ${SHAREX_PRERELEASE:-}
 section: graphics
 priority: optional
-maintainer: ShareX Team
-vendor: ShareX Team
-homepage: https://getsharex.com
+maintainer: ShareX-Lite Maintainers
+vendor: ShareX-Lite
+homepage: https://github.com/fiscava/ShareX-Lite
 license: GPL-3.0-or-later
 description: |-
   Screenshot, screen recording and file sharing tool
-  Captures regions, windows and the full screen, annotates them and uploads them to many destinations.
+  Captures regions, windows and the full screen, annotates them and uploads them to S3 or img.fish.
 contents:
-  - src: $staging/root/usr/lib/sharex
-    dst: /usr/lib/sharex
+  - src: $staging/root/usr/lib/sharex-lite
+    dst: /usr/lib/sharex-lite
     type: tree
-  - src: /usr/lib/sharex/app/sharex
-    dst: /usr/bin/sharex
+  - src: /usr/lib/sharex-lite/app/sharex
+    dst: /usr/bin/sharex-lite
     type: symlink
-  - src: /usr/lib/sharex/app/sharex-trigger
-    dst: /usr/bin/sharex-trigger
+  - src: /usr/lib/sharex-lite/app/sharex-trigger
+    dst: /usr/bin/sharex-lite-trigger
     type: symlink
-  - src: $staging/root/usr/share/applications/sharex.desktop
-    dst: /usr/share/applications/sharex.desktop
-  - src: $staging/root/usr/share/icons/hicolor/256x256/apps/sharex.png
-    dst: /usr/share/icons/hicolor/256x256/apps/sharex.png
+  - src: $staging/root/usr/share/applications/sharex-lite.desktop
+    dst: /usr/share/applications/sharex-lite.desktop
+  - src: $staging/root/usr/share/icons/hicolor/256x256/apps/sharex-lite.png
+    dst: /usr/share/icons/hicolor/256x256/apps/sharex-lite.png
 $license_entry
-  - src: $staging/root/etc/opt/chrome/native-messaging-hosts/com.getsharex.sharex.json
-    dst: /etc/opt/chrome/native-messaging-hosts/com.getsharex.sharex.json
-  - src: $staging/root/etc/chromium/native-messaging-hosts/com.getsharex.sharex.json
-    dst: /etc/chromium/native-messaging-hosts/com.getsharex.sharex.json
-  - src: $staging/root/etc/opt/edge/native-messaging-hosts/com.getsharex.sharex.json
-    dst: /etc/opt/edge/native-messaging-hosts/com.getsharex.sharex.json
-  - src: $staging/root/usr/lib/mozilla/native-messaging-hosts/ShareX.json
-    dst: /usr/lib/mozilla/native-messaging-hosts/ShareX.json
 overrides:
   deb:
     depends:
-      - libfontconfig1
-      - libfreetype6
-      - libgbm1
-      - libdrm2
+      - libgtk-4-1
       - "libpipewire-0.3-0t64 | libpipewire-0.3-0"
       - libxcb1
-      - libxkbcommon0
-      - libxkbcommon-x11-0
       - libwayland-client0
-      - libvulkan1
-      - "libasound2t64 | libasound2"
       - ffmpeg
-    recommends: [wl-clipboard, xclip, xdg-utils, libnotify-bin]
+    recommends: [libgtk4-layer-shell0, wl-clipboard, xclip, xdg-utils, libnotify-bin]
     suggests: [gstreamer1.0-pipewire]
   rpm:
     depends:
-      - fontconfig
-      - freetype
-      - mesa-libgbm
-      - libdrm
+      - gtk4
+      - gtk4-layer-shell
       - pipewire-libs
       - libxcb
-      - libxkbcommon
-      - libxkbcommon-x11
       - libwayland-client
-      - vulkan-loader
-      - alsa-lib
       - "(ffmpeg-free or ffmpeg)"
     recommends: [wl-clipboard, xclip, xdg-utils, libnotify]
     suggests: [pipewire-gstreamer]
@@ -189,7 +163,7 @@ if [ -n "$stage_only_dir" ]; then
   mkdir -p "$stage_only_dir"
   cp -a "$staging/nfpm.yaml" "$stage_only_dir/nfpm.yaml"
   cp -a "$staging/root" "$stage_only_dir/root"
-  cp -a "$appdir" "$stage_only_dir/ShareX.AppDir"
+  cp -a "$appdir" "$stage_only_dir/ShareX-Lite.AppDir"
   echo "Staged Linux packaging tree in: $stage_only_dir"
   exit 0
 fi

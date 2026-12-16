@@ -41,3 +41,10 @@ Scanout (see 1), disk-cold starts, a second monitor or other scale factors, GPU 
 draws (a magnifier, a screenshot backdrop); both apps run the overlay they ship. The hotkey path includes a process
 spawn. `hypr-computer`'s headless screen was not used: it is its own compositor without Hyprland's event socket.
 Hardware, governor, commits and the compositor are in `results.json`.
+
+## Results, 16 December 2026
+
+ShareX-Lite 44db6648d (Native Shell) against ShareX Rust 3e668af58 (GPUI) on Hyprland, release builds. Every sample is in
+[`results-2026-12-16.json`](results-2026-12-16.json).
+
+![ShareX Rust vs ShareX-Lite region capture](results-2026-12-16.png)

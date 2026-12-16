@@ -17,7 +17,7 @@ use nsh_core::{
 };
 use sharex_core::enums::{HotkeyType, ImageFormat};
 use sharex_core::input_key::{HotkeyInfo, InputKey};
-use sharex_core::settings::{HotkeySettings, SHAREX_VERSION};
+use sharex_core::settings::HotkeySettings;
 use sharex_uploaders::config::AmazonS3StorageClass;
 
 pub fn settings_dialog(ctrl: AppController) -> impl IntoElement {
@@ -1230,48 +1230,4 @@ fn hotkeys_content(ctrl: AppController) -> impl IntoElement {
                         }))
                 })),
         )
-}
-
-pub fn about_dialog(ctrl: AppController) -> impl IntoElement {
-    let ui_sig = ctrl.ui();
-    desktop::window()
-        .id("about")
-        .parent("main")
-        .kind(WindowKind::Dialog)
-        .title("About ShareX-Lite")
-        .default_size(size(px(420.0), px(250.0)))
-        .open(move || ui_sig.about_open.get())
-        .on_open_change(move |ev| ui_sig.about_open.set(ev.open))
-        .content(move || {
-            let personal = ctrl.core.lock().unwrap().paths.personal_folder.display().to_string();
-            view()
-                .flex_1()
-                .p_5()
-                .gap_3()
-                .bg(move || theme().background)
-                .child(
-                    text("ShareX-Lite")
-                        .text_xl()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(move || theme().foreground),
-                )
-                .child(
-                    text(format!("Native Shell UI (SXLIP002 + SXLIP003) | Core {SHAREX_VERSION}"))
-                        .text_sm()
-                        .text_color(move || theme().muted_foreground),
-                )
-                .child(
-                    text("Scope: Region capture, scrolling capture, GIF/MP4 recording, save/clipboard, Amazon S3, img.fish.")
-                        .text_xs()
-                        .text_color(move || theme().muted_foreground),
-                )
-                .child(
-                    text(format!("Data folder: {personal}"))
-                        .text_xs()
-                        .text_color(move || theme().muted_foreground),
-                )
-                .child(view().flex_row().justify_end().child(ui::primary_btn("Close", move || {
-                    ui_sig.about_open.set(false);
-                })))
-        })
 }

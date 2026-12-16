@@ -2,7 +2,8 @@
 //!
 //! Pure Rust: no JavaScript VM, one native binary that calls ShareX-Lite's core crates directly.
 
-pub mod editor;
+pub mod about_window;
+mod editor;
 pub mod hotkeys;
 pub mod hotkeys_wayland;
 pub mod main_window;
@@ -189,7 +190,7 @@ pub fn App() -> impl IntoElement {
         .child(main_window::main_window(ctrl.clone()))
         .child(settings_window::settings_dialog(ctrl.clone()))
         .child(settings_window::hotkeys_dialog(ctrl.clone()))
-        .child(settings_window::about_dialog(ctrl.clone()))
+        .child(about_window::about_dialog(ctrl.clone()))
         .child(region::region_windows(ctrl.clone()))
         .child(scrolling::scrolling_dialog(ctrl.clone()))
         .child(recording::recording_hud_window(ctrl.clone()))

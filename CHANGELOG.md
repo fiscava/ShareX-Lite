@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Upgraded Native Shell (NSH) to `v0.10.0` (`0.10.0+kovaforge.1`), dropping the local Print Screen patch now merged upstream.
+- Redesigned the About window with a two-column layout, embedded ShareX Rust logo, clickable team and project links, build-time runtime and dependency versions (NSH, Rust compiler, and core crates), data folder shortcut, and Copy System Info button.
+- Replaced hand-rolled toggles and numeric/preset inputs with native `nsh-base` switches and sliders across Settings (JPEG quality) and the Annotation Editor (stroke thickness slider and active color ring).
 - Fixed multi-monitor region selection on mixed-DPI Windows setups so all monitors receive an overlay.
 
 ## [ShareX-Lite 0.1.0](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.1.0) - 2026-12-16

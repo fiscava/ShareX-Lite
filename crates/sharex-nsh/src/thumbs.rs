@@ -183,11 +183,56 @@ pub fn decode_thumbnail(path: &Path, max_w: u32, max_h: u32) -> Option<CachedThu
 pub struct ThumbStore {
     cache: Arc<Mutex<ThumbCache>>,
     session_images: Arc<Mutex<HashMap<TimelineId, Arc<RgbaImage>>>>,
+    pool: Arc<std::sync::OnceLock<DecodePool>>,
+}
+
+type DecodeJob = Box<dyn FnOnce() + Send + 'static>;
+
+/// A few long-lived decode workers. One thread per thumbnail made a populated history start a few hundred
+/// decoders at once, which starved the UI thread of CPU while the main window was still mapping.
+struct DecodePool {
+    tx: std::sync::mpsc::Sender<DecodeJob>,
+}
+
+impl DecodePool {
+    fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<DecodeJob>();
+        let rx = Arc::new(Mutex::new(rx));
+        let workers = std::thread::available_parallelism().map_or(2, |n| (n.get() / 4).clamp(1, 3));
+        for i in 0..workers {
+            let rx = rx.clone();
+            std::thread::Builder::new()
+                .name(format!("sharex-thumb-decode-{i}"))
+                .spawn(move || {
+                    loop {
+                        // The lock is held only while waiting for the next job, never while decoding.
+                        let job = match rx.lock() {
+                            Ok(guard) => guard.recv(),
+                            Err(_) => return,
+                        };
+                        match job {
+                            Ok(job) => job(),
+                            Err(_) => return,
+                        }
+                    }
+                })
+                .ok();
+        }
+        Self { tx }
+    }
+
+    fn submit(&self, job: DecodeJob) {
+        let _ = self.tx.send(job);
+    }
 }
 
 impl ThumbStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn pool(&self) -> &DecodePool {
+        self.pool.get_or_init(DecodePool::new)
     }
 
     pub fn store_session_image(&self, id: TimelineId, image: Arc<RgbaImage>) {
@@ -257,19 +302,16 @@ impl ThumbStore {
 
         let store = self.clone();
         let path = path.to_path_buf();
-        std::thread::Builder::new()
-            .name("sharex-thumb-decode".into())
-            .spawn(move || {
-                let decoded = decode_thumbnail(&path, THUMB_MAX_WIDTH, THUMB_MAX_HEIGHT);
-                if let Ok(mut guard) = store.cache.lock() {
-                    match decoded {
-                        Some(thumb) => guard.insert(ThumbKey::File(path), thumb),
-                        None => guard.mark_failed(ThumbKey::File(path)),
-                    }
+        self.pool().submit(Box::new(move || {
+            let decoded = decode_thumbnail(&path, THUMB_MAX_WIDTH, THUMB_MAX_HEIGHT);
+            if let Ok(mut guard) = store.cache.lock() {
+                match decoded {
+                    Some(thumb) => guard.insert(ThumbKey::File(path), thumb),
+                    None => guard.mark_failed(ThumbKey::File(path)),
                 }
-                on_ready();
-            })
-            .ok();
+            }
+            on_ready();
+        }));
         None
     }
 

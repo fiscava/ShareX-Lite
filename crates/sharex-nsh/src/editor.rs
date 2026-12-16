@@ -441,7 +441,16 @@ fn render_editor_body(ctrl: AppController) -> impl IntoElement {
                         .child(text("Color:").text_xs().text_color(move || theme().muted_foreground))
                         .children(SWATCHES.iter().map(|&hex| {
                             let c_col = ctrl.clone();
+                            let is_active = move || {
+                                let _ = ui_sig.editor_tick.get();
+                                with_session(|sess| {
+                                    let c = sess.editor.options.border_color_for(sess.editor.tool);
+                                    ((c.r as u32) << 16 | (c.g as u32) << 8 | (c.b as u32)) == hex
+                                })
+                                .unwrap_or(false)
+                            };
                             nsh_base::button()
+                                .selected(is_active)
                                 .on_press(move || {
                                     with_session_mut(|sess| {
                                         let tool = sess.editor.tool;
@@ -451,24 +460,58 @@ fn render_editor_body(ctrl: AppController) -> impl IntoElement {
                                     });
                                     re_render(&c_col);
                                 })
-                                .w(px(18.0))
-                                .h(px(18.0))
+                                .w(px(20.0))
+                                .h(px(20.0))
                                 .rounded(px(99.0))
-                                .border_1()
-                                .border_color(move || theme().border)
+                                .border_2()
+                                .border_color(move || if is_active() { theme().primary } else { theme().border })
                                 .bg(rgb(hex))
                         }))
                         .child(view().w(px(12.0)))
-                        .children([2i32, 4, 8].into_iter().map(|th| {
+                        .child(text("Size:").text_xs().text_color(move || theme().muted_foreground))
+                        .child({
                             let c_th = ctrl.clone();
-                            ui::secondary_btn(format!("{th}px"), move || {
-                                with_session_mut(|sess| {
-                                    let tool = sess.editor.tool;
-                                    sess.editor.options.set_thickness_for(tool, th);
-                                });
-                                re_render(&c_th);
-                            })
-                        })),
+                            let c_th_end = ctrl.clone();
+                            let current_th = move || {
+                                let _ = ui_sig.editor_tick.get();
+                                with_session(|sess| sess.editor.options.thickness_for(sess.editor.tool) as f64)
+                                    .unwrap_or(4.0)
+                            };
+                            view()
+                                .w(px(110.0))
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(ui::styled_slider(
+                                    current_th,
+                                    1.0,
+                                    24.0,
+                                    1.0,
+                                    move |v| {
+                                        let th = v.round().clamp(1.0, 24.0) as i32;
+                                        with_session_mut(|sess| {
+                                            let tool = sess.editor.tool;
+                                            sess.editor.options.set_thickness_for(tool, th);
+                                        });
+                                        re_render(&c_th);
+                                    },
+                                    move |v| {
+                                        let th = v.round().clamp(1.0, 24.0) as i32;
+                                        with_session_mut(|sess| {
+                                            let tool = sess.editor.tool;
+                                            sess.editor.options.set_thickness_for(tool, th);
+                                        });
+                                        re_render(&c_th_end);
+                                    },
+                                ))
+                                .child(
+                                    text(move || format!("{}px", current_th().round() as i32))
+                                        .w(px(30.0))
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(move || theme().foreground),
+                                )
+                        }),
                 )
                 .child(
                     view()

@@ -327,7 +327,7 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
 fn image_tab(ctrl: AppController) -> impl IntoElement {
     let img = ctrl.core.lock().unwrap().config.default_task_settings.image();
     let current_fmt = img.image_format;
-    let jpeg_quality = img.image_jpeg_quality.to_string();
+    let jpeg_quality = signal(img.image_jpeg_quality.clamp(0, 100) as f64);
     let auto_jpeg = img.image_auto_use_jpeg;
     let auto_limit = img.image_auto_use_jpeg_size.to_string();
     let webp_lossless = img.image_web_p_lossless;
@@ -370,22 +370,36 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                 })),
             ))
             .child(ui::field_row(
-                "JPEG quality (0-100)",
-                ui::styled_input(
-                    move || jpeg_quality.clone(),
-                    "90",
-                    move |val| {
-                        if let Ok(q) = val.trim().parse::<i32>() {
+                "JPEG quality",
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(ui::styled_slider(
+                        move || jpeg_quality.get(),
+                        0.0,
+                        100.0,
+                        1.0,
+                        move |v| jpeg_quality.set(v.round().clamp(0.0, 100.0)),
+                        move |v| {
+                            let q = v.round().clamp(0.0, 100.0) as i32;
+                            jpeg_quality.set(q as f64);
                             update_config(&ctrl_q, false, |g| {
                                 g.config
                                     .default_task_settings
                                     .image_settings
                                     .get_or_insert_with(Default::default)
-                                    .image_jpeg_quality = q.clamp(0, 100);
+                                    .image_jpeg_quality = q;
                             });
-                        }
-                    },
-                ),
+                        },
+                    ))
+                    .child(
+                        text(move || format!("{}%", jpeg_quality.get().round() as i32))
+                            .w(px(36.0))
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || theme().foreground),
+                    ),
             ))
             .child(ui::toggle_row(
                 "Auto-switch large images to JPEG",

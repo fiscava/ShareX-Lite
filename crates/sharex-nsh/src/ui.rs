@@ -1,6 +1,6 @@
 //! Shared NSH theme tokens and desktop-native UI helpers for ShareX-Lite.
 
-use nsh_base::{button, input, theme};
+use nsh_base::{SliderValue, button, input, slider, switch, theme};
 use nsh_core::{
     element::{AdaptiveColor, ImageSrc, Input, Tokens},
     prelude::*,
@@ -385,7 +385,7 @@ pub fn section_card(title: &'static str) -> View {
         )
 }
 
-/// Labelled boolean switch row.
+/// Labelled boolean switch row backed by `nsh_base::switch` (accessible role, Space/Return activation).
 pub fn toggle_row(
     label: &'static str,
     subtitle: Option<&'static str>,
@@ -407,25 +407,36 @@ pub fn toggle_row(
                 }),
         )
         .child(
-            button()
-                .selected(checked)
-                .on_press(move || on_change(!checked()))
-                .w(px(36.0))
-                .h(px(20.0))
-                .p(px(2.0))
-                .rounded(px(10.0))
-                .flex_row()
-                .items_center()
-                .bg(move || if checked() { theme().primary } else { theme().input })
-                .child(
-                    view()
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .rounded(px(8.0))
-                        .bg(move || white())
-                        .ml(move || if checked() { px(16.0) } else { px(0.0) }),
-                ),
+            switch()
+                .checked(checked)
+                .on_change(move |v: &bool| on_change(*v))
+                .accessibility_label(label)
+                .track_class("w-9 h-5 p-0.5 rounded-full flex-row items-center bg-input checked:bg-primary transition-colors")
+                .thumb_class("size-4 rounded-full bg-white checked:translate-x-4 transition-transform"),
         )
+}
+
+/// Themed continuous/stepped slider backed by `nsh_base::slider`.
+pub fn styled_slider(
+    value: impl Fn() -> f64 + 'static,
+    min: f64,
+    max: f64,
+    step: f64,
+    on_change: impl Fn(f64) + 'static,
+    on_change_end: impl Fn(f64) + 'static,
+) -> impl IntoElement {
+    slider()
+        .value(move || Some(SliderValue::Single(value())))
+        .min(min)
+        .max(max)
+        .step(step)
+        .on_change(move |v: &SliderValue| on_change(v.end()))
+        .on_change_end(move |v: &SliderValue| on_change_end(v.end()))
+        .flex_1()
+        .track_class("h-6 justify-center")
+        .indicator_class("h-1.5 rounded-full bg-input")
+        .range_class("rounded-full bg-primary")
+        .thumb_class("size-3.5 rounded-full bg-primary border-2 border-background")
 }
 
 /// Labelled horizontal form field row.

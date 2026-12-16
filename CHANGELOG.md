@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## [ShareX-Lite 0.2.0](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.0) - 2026-12-16
 
-- Wired transparent rounded-corner and shadow window capture (`Capture window transparency` and `Capture window shadow` in Settings -> Image -> Capture) into Region Capture and Active Window capture so background pixels no longer bleed into Windows 11 window corners.
-- Upgraded Native Shell (NSH) to `v0.10.0` (`0.10.0+kovaforge.1`), dropping the local Print Screen patch now merged upstream.
-- Redesigned the About window with a two-column layout, embedded ShareX Rust logo, clickable team and project links, build-time runtime and dependency versions (NSH, Rust compiler, and core crates), data folder shortcut, and Copy System Info button.
-- Replaced hand-rolled toggles and numeric/preset inputs with native `nsh-base` switches and sliders across Settings (JPEG quality) and the Annotation Editor (stroke thickness slider and active color ring).
-- Fixed multi-monitor region selection on mixed-DPI Windows setups so all monitors receive an overlay.
+### Highlights
+- **Native Shell (NSH) `v0.10.0`:** Upgraded to `0.10.0+kovaforge.1`, dropping the local Print Screen patch now merged upstream and inheriting Windows per-window focus/IME fixes and `CF_DIB` clipboard support.
+- **Transparent window capture (on by default):** Wired transparent rounded-corner and drop-shadow capture into Region Capture and Active Window capture, with **Capture window transparency** and **Capture window shadow** switches in Settings -> Image -> Capture.
+- **Redesigned About window:** Two-column layout with embedded ShareX Rust logo, clickable team and project links, build-time runtime and dependency versions (NSH, Rust compiler, and core crates), data folder shortcut, and Copy System Info button.
+- **Native `nsh-base` controls:** Replaced hand-rolled toggles and numeric/preset inputs with native switches and sliders in Settings (JPEG quality) and the Annotation Editor (stroke thickness slider and active color swatch ring).
+- **Multi-monitor Windows fix:** Fixed mixed-DPI monitor matching so all displays receive a region capture overlay.
 
 ## [ShareX-Lite 0.1.0](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.1.0) - 2026-12-16
 

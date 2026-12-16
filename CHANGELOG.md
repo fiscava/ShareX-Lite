@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wired transparent rounded-corner and shadow window capture (`Capture window transparency` and `Capture window shadow` in Settings -> Image -> Capture) into Region Capture and Active Window capture so background pixels no longer bleed into Windows 11 window corners.
 - Upgraded Native Shell (NSH) to `v0.10.0` (`0.10.0+kovaforge.1`), dropping the local Print Screen patch now merged upstream.
 - Redesigned the About window with a two-column layout, embedded ShareX Rust logo, clickable team and project links, build-time runtime and dependency versions (NSH, Rust compiler, and core crates), data folder shortcut, and Copy System Info button.
 - Replaced hand-rolled toggles and numeric/preset inputs with native `nsh-base` switches and sliders across Settings (JPEG quality) and the Annotation Editor (stroke thickness slider and active color ring).

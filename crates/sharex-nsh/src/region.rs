@@ -303,7 +303,33 @@ pub fn finish_region_outcome(ctrl: &AppController, purpose: RegionPurpose, outco
                 };
                 (task, meta)
             };
-            if task.after_capture_job.contains(AfterCaptureTasks::AnnotateImage) {
+            let transparent_handle = window.filter(|&h| {
+                task.capture().capture_transparent && sharex_capture::is_top_level_window(h)
+            });
+            if let Some(handle) = transparent_handle {
+                let opts = tasks::transparent_options(&task, false);
+                let ctrl_bg = ctrl.clone();
+                std::thread::Builder::new()
+                    .name("sharex-region-transparent".into())
+                    .spawn(move || {
+                        // Wait for the overlay window to finish closing before sampling the live window.
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        let image = sharex_capture::capture_window_transparent_over(handle, &image, rect, &opts)
+                            .unwrap_or_else(|e| {
+                                log::warn!("transparent window capture failed: {e:#}");
+                                None
+                            })
+                            .unwrap_or(image);
+                        let mut meta = meta;
+                        meta.image_size = Some(image.dimensions());
+                        if task.after_capture_job.contains(AfterCaptureTasks::AnnotateImage) {
+                            ctrl_bg.on_ui(move |c| editor::open_editor_for_capture(image, meta, task, c));
+                        } else {
+                            tasks::complete_captured_image(image, meta, task, &ctrl_bg);
+                        }
+                    })
+                    .ok();
+            } else if task.after_capture_job.contains(AfterCaptureTasks::AnnotateImage) {
                 editor::open_editor_for_capture(image, meta, task, ctrl);
             } else {
                 let ctrl_bg = ctrl.clone();

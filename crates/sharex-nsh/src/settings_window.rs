@@ -331,13 +331,18 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
     let auto_jpeg = img.image_auto_use_jpeg;
     let auto_limit = img.image_auto_use_jpeg_size.to_string();
     let webp_lossless = img.image_web_p_lossless;
-    let show_cursor = ctrl.core.lock().unwrap().config.default_task_settings.capture().show_cursor;
+    let cap = ctrl.core.lock().unwrap().config.default_task_settings.capture();
+    let show_cursor = cap.show_cursor;
+    let capture_transparent = cap.capture_transparent;
+    let capture_shadow = cap.capture_shadow;
 
     let ctrl_q = ctrl.clone();
     let ctrl_auto = ctrl.clone();
     let ctrl_limit = ctrl.clone();
     let ctrl_webp = ctrl.clone();
     let ctrl_cursor = ctrl.clone();
+    let ctrl_transparent = ctrl.clone();
+    let ctrl_shadow = ctrl.clone();
 
     let formats = [
         (ImageFormat::PNG, "PNG"),
@@ -448,20 +453,51 @@ fn image_tab(ctrl: AppController) -> impl IntoElement {
                 },
             )),
         )
-        .child(ui::section_card("Capture").child(ui::toggle_row(
-            "Include mouse cursor in captures",
-            None,
-            move || show_cursor,
-            move |on| {
-                update_config(&ctrl_cursor, true, |g| {
-                    g.config
-                        .default_task_settings
-                        .capture_settings
-                        .get_or_insert_with(Default::default)
-                        .show_cursor = on;
-                });
-            },
-        )))
+        .child(
+            ui::section_card("Capture")
+                .child(ui::toggle_row(
+                    "Include mouse cursor in captures",
+                    None,
+                    move || show_cursor,
+                    move |on| {
+                        update_config(&ctrl_cursor, true, |g| {
+                            g.config
+                                .default_task_settings
+                                .capture_settings
+                                .get_or_insert_with(Default::default)
+                                .show_cursor = on;
+                        });
+                    },
+                ))
+                .child(ui::toggle_row(
+                    "Capture window transparency",
+                    Some("Keep rounded window corners transparent instead of cropping background pixels"),
+                    move || capture_transparent,
+                    move |on| {
+                        update_config(&ctrl_transparent, true, |g| {
+                            g.config
+                                .default_task_settings
+                                .capture_settings
+                                .get_or_insert_with(Default::default)
+                                .capture_transparent = on;
+                        });
+                    },
+                ))
+                .child(ui::toggle_row(
+                    "Capture window shadow",
+                    Some("Include the drop shadow around transparent window captures"),
+                    move || capture_shadow,
+                    move |on| {
+                        update_config(&ctrl_shadow, true, |g| {
+                            g.config
+                                .default_task_settings
+                                .capture_settings
+                                .get_or_insert_with(Default::default)
+                                .capture_shadow = on;
+                        });
+                    },
+                )),
+        )
 }
 
 fn s3_tab(ctrl: AppController) -> impl IntoElement {

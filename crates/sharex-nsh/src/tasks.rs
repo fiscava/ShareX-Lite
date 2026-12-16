@@ -129,6 +129,17 @@ fn capture_fullscreen(ctrl: &AppController, note: Option<String>) {
         .ok();
 }
 
+pub fn transparent_options(task: &TaskSettings, cursor: bool) -> sharex_capture::TransparentOptions {
+    let c = task.capture();
+    sharex_capture::TransparentOptions {
+        shadow: c.capture_shadow,
+        shadow_offset: c.capture_shadow_offset,
+        cursor,
+        auto_hide_taskbar: c.capture_auto_hide_taskbar,
+        hdr: c.hdr_screenshot_color_correction,
+    }
+}
+
 fn capture_active_window(ctrl: &AppController, note: Option<String>) {
     let ctrl = ctrl.clone();
     if let Some(msg) = note {
@@ -139,7 +150,21 @@ fn capture_active_window(ctrl: &AppController, note: Option<String>) {
         .spawn(move || {
             let task = ctrl.core.lock().unwrap().resolve_task(None, HotkeyType::ActiveWindow);
             if let Some((info, rect)) = sharex_capture::active_window() {
-                match sharex_capture::capture_rect_with_cursor(rect, task.capture().show_cursor) {
+                let c = task.capture();
+                let transparent = if c.capture_transparent && !c.capture_client_area {
+                    let opts = transparent_options(&task, c.show_cursor);
+                    sharex_capture::capture_window_transparent(info.handle, &opts).unwrap_or_else(|e| {
+                        log::warn!("transparent window capture failed: {e:#}");
+                        None
+                    })
+                } else {
+                    None
+                };
+                let captured = match transparent {
+                    Some(img) => Ok(img),
+                    None => sharex_capture::capture_rect_with_cursor(rect, c.show_cursor),
+                };
+                match captured {
                     Ok(image) => {
                         let meta = TaskMetadata {
                             image_size: Some(image.dimensions()),

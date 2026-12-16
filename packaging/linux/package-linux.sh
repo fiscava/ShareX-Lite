@@ -68,7 +68,7 @@ cp -a "$staging/root/usr" "$appdir/usr"
 rm -f "$appdir/usr/bin/sharex-lite" "$appdir/usr/bin/sharex-lite-trigger"
 ln -s ../lib/sharex-lite/app/sharex "$appdir/usr/bin/sharex-lite"
 ln -s ../lib/sharex-lite/app/sharex-trigger "$appdir/usr/bin/sharex-lite-trigger"
-sed 's|/usr/bin/sharex-lite|sharex-lite|' "$staging/root/usr/share/applications/sharex-lite.desktop" >"$appdir/sharex-lite.desktop"
+sed 's|/usr/bin/sharex-lite|sharex-lite|' "$staging/root/usr/share/applications/com.kovaforge.sharex-lite.desktop" >"$appdir/com.kovaforge.sharex-lite.desktop"
 cp -a "$staging/root/usr/share/icons/hicolor/256x256/apps/sharex-lite.png" "$appdir/sharex-lite.png"
 ln -s sharex-lite.png "$appdir/.DirIcon"
 cat >"$appdir/AppRun" <<'APPRUN'
@@ -119,8 +119,8 @@ contents:
   - src: /usr/lib/sharex-lite/app/sharex-trigger
     dst: /usr/bin/sharex-lite-trigger
     type: symlink
-  - src: $staging/root/usr/share/applications/sharex-lite.desktop
-    dst: /usr/share/applications/sharex-lite.desktop
+  - src: $staging/root/usr/share/applications/com.kovaforge.sharex-lite.desktop
+    dst: /usr/share/applications/com.kovaforge.sharex-lite.desktop
   - src: $staging/root/usr/share/icons/hicolor/256x256/apps/sharex-lite.png
     dst: /usr/share/icons/hicolor/256x256/apps/sharex-lite.png
 $license_entry

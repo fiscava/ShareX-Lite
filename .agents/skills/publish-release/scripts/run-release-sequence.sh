@@ -249,7 +249,7 @@ find_tag_run_id() {
       --workflow "$workflow_name" \
       --limit 50 \
       --json databaseId,headBranch,conclusion \
-      --jq "map(select(.headBranch==\"$tag_name\" and .conclusion != \"cancelled\"))[0].databaseId // empty" 2>/dev/null || true)"
+      --jq "map(select(.headBranch==\"$tag_name\" and .conclusion != \"cancelled\" and .conclusion != \"failure\"))[0].databaseId // empty" 2>/dev/null || true)"
 
     if [[ -n "$run_id" ]]; then
       echo "$run_id"

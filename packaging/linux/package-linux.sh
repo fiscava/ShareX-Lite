@@ -130,7 +130,10 @@ overrides:
       - libgtk-4-1
       - "libpipewire-0.3-0t64 | libpipewire-0.3-0"
       - libxcb1
+      - libgbm1
+      - libegl1
       - libwayland-client0
+      - libwayland-server0
       - ffmpeg
     recommends: [libgtk4-layer-shell0, wl-clipboard, xclip, xdg-utils, libnotify-bin]
     suggests: [gstreamer1.0-pipewire]
@@ -140,7 +143,10 @@ overrides:
       - gtk4-layer-shell
       - pipewire-libs
       - libxcb
+      - mesa-libgbm
+      - mesa-libEGL
       - libwayland-client
+      - libwayland-server
       - "(ffmpeg-free or ffmpeg)"
     recommends: [wl-clipboard, xclip, xdg-utils, libnotify]
     suggests: [pipewire-gstreamer]

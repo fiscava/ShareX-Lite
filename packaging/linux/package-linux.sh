@@ -68,7 +68,7 @@ cp -a "$staging/root/usr" "$appdir/usr"
 rm -f "$appdir/usr/bin/sharex-lite" "$appdir/usr/bin/sharex-lite-trigger"
 ln -s ../lib/sharex-lite/app/sharex "$appdir/usr/bin/sharex-lite"
 ln -s ../lib/sharex-lite/app/sharex-trigger "$appdir/usr/bin/sharex-lite-trigger"
-sed 's|/usr/bin/sharex-lite|sharex-lite|' "$staging/root/usr/share/applications/sharex-lite.desktop" >"$appdir/sharex-lite.desktop"
+sed 's|/usr/bin/sharex-lite|sharex-lite|' "$staging/root/usr/share/applications/com.kovaforge.sharex-lite.desktop" >"$appdir/com.kovaforge.sharex-lite.desktop"
 cp -a "$staging/root/usr/share/icons/hicolor/256x256/apps/sharex-lite.png" "$appdir/sharex-lite.png"
 ln -s sharex-lite.png "$appdir/.DirIcon"
 cat >"$appdir/AppRun" <<'APPRUN'
@@ -119,8 +119,8 @@ contents:
   - src: /usr/lib/sharex-lite/app/sharex-trigger
     dst: /usr/bin/sharex-lite-trigger
     type: symlink
-  - src: $staging/root/usr/share/applications/sharex-lite.desktop
-    dst: /usr/share/applications/sharex-lite.desktop
+  - src: $staging/root/usr/share/applications/com.kovaforge.sharex-lite.desktop
+    dst: /usr/share/applications/com.kovaforge.sharex-lite.desktop
   - src: $staging/root/usr/share/icons/hicolor/256x256/apps/sharex-lite.png
     dst: /usr/share/icons/hicolor/256x256/apps/sharex-lite.png
 $license_entry
@@ -130,7 +130,10 @@ overrides:
       - libgtk-4-1
       - "libpipewire-0.3-0t64 | libpipewire-0.3-0"
       - libxcb1
+      - libgbm1
+      - libegl1
       - libwayland-client0
+      - libwayland-server0
       - ffmpeg
     recommends: [libgtk4-layer-shell0, wl-clipboard, xclip, xdg-utils, libnotify-bin]
     suggests: [gstreamer1.0-pipewire]
@@ -140,7 +143,10 @@ overrides:
       - gtk4-layer-shell
       - pipewire-libs
       - libxcb
+      - mesa-libgbm
+      - mesa-libEGL
       - libwayland-client
+      - libwayland-server
       - "(ffmpeg-free or ffmpeg)"
     recommends: [wl-clipboard, xclip, xdg-utils, libnotify]
     suggests: [pipewire-gstreamer]

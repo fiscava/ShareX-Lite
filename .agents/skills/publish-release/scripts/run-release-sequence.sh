@@ -241,18 +241,25 @@ find_tag_run_id() {
   local attempt=1
   local max_attempts=30
   local run_id=""
+  local dispatched=0
 
   while [[ $attempt -le $max_attempts ]]; do
     run_id="$(gh run list \
       --repo "$gh_repo" \
       --workflow "$workflow_name" \
       --limit 50 \
-      --json databaseId,headBranch \
-      --jq "map(select(.headBranch==\"$tag_name\"))[0].databaseId // empty" 2>/dev/null || true)"
+      --json databaseId,headBranch,conclusion \
+      --jq "map(select(.headBranch==\"$tag_name\" and .conclusion != \"cancelled\" and .conclusion != \"failure\"))[0].databaseId // empty" 2>/dev/null || true)"
 
     if [[ -n "$run_id" ]]; then
       echo "$run_id"
       return 0
+    fi
+
+    if [[ $attempt -eq 3 && $dispatched -eq 0 ]]; then
+      echo "No push-triggered run detected for $tag_name; dispatching build.yml via workflow_dispatch (dry_run=false)..." >&2
+      gh workflow run build.yml --repo "$gh_repo" --ref "$tag_name" -f dry_run=false >/dev/null 2>&1 || true
+      dispatched=1
     fi
 
     echo "Waiting for workflow '$workflow_name' run on $tag_name (attempt $attempt/$max_attempts)..." >&2

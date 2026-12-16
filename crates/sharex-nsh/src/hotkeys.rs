@@ -493,7 +493,14 @@ pub fn shutdown_hotkeys() {
 
 /// Registers configured global shortcuts through NSH (`register_global_shortcut`: `RegisterHotKey` on Windows, Carbon on
 /// macOS, the XDG GlobalShortcuts portal on Linux, which the NSH fork also binds in Hyprland).
+///
+/// Always dispatches onto the root `App` UI pump so shortcuts registered from transient dialogs (such as the Hotkeys or
+/// Settings window) do not capture a dialog `Owner` that gets disposed when the dialog closes.
 pub fn sync_global_shortcuts(ctrl: &AppController) {
+    ctrl.on_ui(sync_global_shortcuts_on_root);
+}
+
+fn sync_global_shortcuts_on_root(ctrl: &AppController) {
     unregister_all_active_hotkeys();
     let (disabled, hotkeys) = {
         let guard = ctrl.core.lock().unwrap();

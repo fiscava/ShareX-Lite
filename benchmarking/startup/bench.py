@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Region-overlay startup benchmark for two ShareX builds on Hyprland. See README.md. Standard library only."""
+"""Region-overlay startup benchmark for two or three ShareX builds on Hyprland. See README.md. Standard library only."""
 import argparse, json, os, shutil, signal, socket, statistics, subprocess, sys, threading, time, datetime, re
 
-NS = {"lite": "nsh-overlay", "rust": "sharex-region"}   # layer-shell namespace of each app's region overlay
+NS = {"lite": "nsh-overlay", "rust": "sharex-region", "avalonia": "sharex-region-capture"}   # layer-shell namespace of each app's region overlay
 SEED = {"ShowStartScreen": False, "ShowIconPackPrompt": False, "AutoCheckUpdate": False, "SilentRun": True}
+AVALONIA_SEED = {"DisableHotkeys": True, "DisableUpload": True}   # no portal shortcut registration, no uploads (the trigger is the CLI, as for the others)
 SETTLE = 4.0       # seconds an app idles after launch before the first trigger
 MAP_TIMEOUT = 8.0
 
@@ -45,7 +46,7 @@ OURS = set()   # pids of the sharex processes this script started
 
 
 def foreign(ours):
-    out = subprocess.run(["pgrep", "-x", "sharex"], capture_output=True, text=True).stdout.split()
+    out = subprocess.run(["pgrep", "-xi", "sharex"], capture_output=True, text=True).stdout.split()
     return [p for p in map(int, out) if p not in ours]
 
 
@@ -107,6 +108,49 @@ class App:
         return None if t is None else (t - t0) * 1000
 
 
+class AvaloniaApp(App):
+    """ShareX Avalonia (C#/.NET): one self-contained publish folder, started as ./ShareX. -portable puts its data in
+    ShareX-Personal next to the executable (a file named ShareX already exists there). There is no separate trigger
+    binary: a second `ShareX -portable -RectangleRegion` forwards over the single-instance pipe and exits."""
+    DATA = "ShareX-Personal"
+
+    def __init__(self, name, folder, ev, workdir):
+        self.name, self.ev, self.proc = name, ev, None
+        self.dir = os.path.join(workdir, name)
+        if not os.path.exists(os.path.join(self.dir, "ShareX")): shutil.copytree(folder, self.dir, symlinks=True)
+
+    def fresh_data(self, silent=True):
+        d = os.path.join(self.dir, self.DATA)
+        shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+        with open(os.path.join(d, "ApplicationConfig.json"), "w") as f:
+            json.dump({**SEED, **AVALONIA_SEED, "SilentRun": silent}, f)
+
+    def launch(self, *args):
+        bad = foreign(OURS)
+        if bad: sys.exit(f"stop: a sharex process we did not start is running: {bad}")
+        t0 = time.monotonic()
+        self.proc = subprocess.Popen(["./ShareX", "-portable", *args], cwd=self.dir, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        OURS.add(self.proc.pid)
+        return t0
+
+    def hotkey(self):
+        t0 = time.monotonic()
+        subprocess.Popen(["./ShareX", "-portable", "-RectangleRegion"], cwd=self.dir, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+        return t0
+
+    def main_window(self, t0):
+        """The main window is `openwindow` with title "ShareX ..."; a short-lived untitled helper window also opens."""
+        end = time.monotonic() + MAP_TIMEOUT
+        while True:
+            t = self.ev.wait("openwindow>>", t0, max(end - time.monotonic(), 0.01))
+            if t is None: return None
+            for tt, l in self.ev.lines:
+                if tt == t and re.match(r"openwindow>>\w+,[^,]*,sharex,ShareX", l): return (t - t0) * 1000
+            t0 = t + 1e-6   # not the main window: keep looking after it
+
+
 def stats(v):
     v = [x for x in v if x is not None]
     return {"samples": v, "median": statistics.median(v), "min": min(v), "max": max(v)} if v else {"samples": [], "median": None}
@@ -116,10 +160,25 @@ def sh(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.strip()
 
 
+def avalonia_meta(folder, src):
+    """dotnet SDK, the runtime bundled in the self-contained publish, the app version and the source commit."""
+    m = {"dotnet_sdk": sh("dotnet --version"), "memory_note": "private memory of a .NET app includes the managed heap and the JIT/R2R code"}
+    try:
+        deps = json.load(open(os.path.join(folder, "ShareX.deps.json")))
+        m["runtime"] = next((k.split("/")[1] for k in deps["libraries"] if k.startswith(("runtimepack.Microsoft.NETCore.App.Runtime.", "Microsoft.NETCore.App.Runtime."))), None)
+        m["self_contained"] = os.path.exists(os.path.join(folder, "libcoreclr.so"))
+    except (OSError, ValueError, KeyError): pass
+    if src: m["commit"] = sh(f"git -C '{src}' rev-parse --short=9 HEAD")
+    m["publish_size_mb"] = round(sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(folder) for f in fs) / 2**20)
+    return m
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--lite", required=True, help="folder with the ShareX-Lite release sharex and sharex-trigger")
     a.add_argument("--rust", required=True, help="folder with the ShareX Rust release sharex and sharex-trigger")
+    a.add_argument("--avalonia", help="optional: publish folder of ShareX Avalonia (dotnet publish ... -r linux-x64), holding ./ShareX")
+    a.add_argument("--avalonia-src", help="its git checkout, only to record the commit in the metadata")
     a.add_argument("--work", required=True, help="scratch folder; each app gets a portable data folder in it")
     a.add_argument("--out", required=True, help="results.json")
     a.add_argument("--cold", type=int, default=10); a.add_argument("--first", type=int, default=6)
@@ -128,6 +187,7 @@ def main():
     o = a.parse_args()
     ev = Events()
     apps = {n: App(n, d, ev, o.work) for n, d in (("lite", o.lite), ("rust", o.rust))}
+    if o.avalonia: apps["avalonia"] = AvaloniaApp("avalonia", o.avalonia, ev, o.work)
     res = {n: {"cold": [], "first": [], "warm": [], "window": [], "mem_after_first": [], "mem_after_warm": None} for n in apps}
     failures = []
 
@@ -187,7 +247,8 @@ def main():
             "warmup_runs_dropped_per_scenario": 1, "build_profile": "release", "settle_s": SETTLE,
             "trigger": "cold: process spawn; first/warm: start of sharex-trigger -RectangleRegion (IPC forward, as a compositor key binding runs it)",
             "end_event": "Hyprland openlayer>> of the app's region overlay (first buffer committed), not scanout",
-            "failures": failures, **json.loads(o.meta)}
+            "apps": list(apps), "failures": failures, **json.loads(o.meta)}
+    if o.avalonia: meta["avalonia"] = avalonia_meta(o.avalonia, o.avalonia_src)
     json.dump({"meta": meta, "results": out}, open(o.out, "w"), indent=1)
     for n in out: print(n, {k: out[n][k].get("median") for k in ("cold_ms", "first_hotkey_ms", "warm_ms", "main_window_ms")}, out[n]["memory_mb_after_first"]["private"]["median"])
 

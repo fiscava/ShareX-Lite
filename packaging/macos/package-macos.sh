@@ -77,34 +77,19 @@ trap 'rm -rf "$staging"' EXIT
 if [ -n "$prebuilt_dir" ]; then
   [ -x "$prebuilt_dir/sharex" ] || { echo "Missing prebuilt binary: $prebuilt_dir/sharex" >&2; exit 1; }
   [ -x "$prebuilt_dir/sharex-trigger" ] || { echo "Missing prebuilt binary: $prebuilt_dir/sharex-trigger" >&2; exit 1; }
-  [ -x "$prebuilt_dir/sharex-native-messaging-host" ] || { echo "Missing prebuilt binary: $prebuilt_dir/sharex-native-messaging-host" >&2; exit 1; }
   build_out="$prebuilt_dir"
 else
-  echo "Building ShareX $version for $target (profile=dist)..."
-  cargo build --manifest-path "$repo/Cargo.toml" --profile dist --target "$target" -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
-  build_out="$repo/target/$target/dist"
+  echo "Building ShareX-Lite $version for $target (profile=release-fast)..."
+  cargo build --manifest-path "$repo/Cargo.toml" --profile release-fast --target "$target" -p sharex -p sharex-trigger --locked
+  build_out="$repo/target/$target/release-fast"
 fi
 
-app="$staging/ShareX.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+app="$staging/ShareX-Lite.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses"
 cp -a "$build_out/sharex" "$app/Contents/MacOS/sharex"
 cp -a "$build_out/sharex-trigger" "$app/Contents/MacOS/sharex-trigger"
-cp -a "$build_out/sharex-native-messaging-host" "$app/Contents/MacOS/sharex-native-messaging-host"
-chmod +x "$app/Contents/MacOS/sharex" "$app/Contents/MacOS/sharex-trigger" "$app/Contents/MacOS/sharex-native-messaging-host"
-# ONNX Runtime for OCR and the Background remover, put next to the executables by sharex-onnx's build script. It is
-# signed with the other Mach-O files below. Microsoft ships none for Intel macOS, where OCR reports it missing.
-# Its licence and notices go in Contents/Resources/Licenses.
-if [ "$arch" = arm64 ]; then
-  for file in libonnxruntime.dylib Licenses/Microsoft.ML.OnnxRuntime_license.txt Licenses/Microsoft.ML.OnnxRuntime_ThirdPartyNotices.txt; do
-    [ -f "$build_out/$file" ] || { echo "Missing $build_out/$file (sharex-onnx's build script copies it there; see its build warnings)" >&2; exit 1; }
-  done
-  cp -a "$build_out/libonnxruntime.dylib" "$app/Contents/MacOS/libonnxruntime.dylib"
-fi
-# Licences and notices: ONNX Runtime's on Apple silicon, and on both the Independent JPEG Group's acknowledgement for
-# the JPEG writer, written by sharex-tools' build script.
-[ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
-cp -a "$build_out/Licenses" "$app/Contents/Resources/Licenses"
-# Every crate's and other third-party notice, written from Cargo.lock (#1354).
+chmod +x "$app/Contents/MacOS/sharex" "$app/Contents/MacOS/sharex-trigger"
+# Every crate's and other third-party notice, written from Cargo.lock.
 python3 "$repo/scripts/third-party-notices.py" --output "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 chmod 644 "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
 
@@ -136,21 +121,6 @@ fi
   cat "$repo/LICENSE.txt"
 } > "$app/Contents/Resources/Licenses/FFmpeg_license.txt"
 
-# Non-code data files belong in Contents/Resources, not Contents/MacOS, because `codesign --verify --strict` treats
-# every file in Contents/MacOS as code (#1503). `sharex-ocr` looks in `../Resources/Models` inside a `.app` bundle.
-if [ -d "$build_out/Models" ]; then
-  cp -a "$build_out/Models" "$app/Contents/Resources/Models"
-else
-  mkdir -p "$app/Contents/Resources/Models"
-  for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
-    mkdir -p "$app/Contents/Resources/Models/$model"
-    cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$app/Contents/Resources/Models/$model/"
-    cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$app/Contents/Resources/Models/$model/"
-  done
-fi
-
-cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-chrome.json" "$app/Contents/Resources/host-manifest-chrome.json"
-cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-firefox.json" "$app/Contents/Resources/host-manifest-firefox.json"
 [ -f "$repo/LICENSE.txt" ] && cp -a "$repo/LICENSE.txt" "$app/Contents/Resources/LICENSE.txt"
 
 # Build single-image 256x256 .icns (ic08 chunk) without Apple-only tooling.
@@ -166,9 +136,9 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.getsharex.ShareX</string>
-  <key>CFBundleName</key><string>ShareX</string>
-  <key>CFBundleDisplayName</key><string>ShareX</string>
+  <key>CFBundleIdentifier</key><string>com.fiscava.ShareX-Lite</string>
+  <key>CFBundleName</key><string>ShareX-Lite</string>
+  <key>CFBundleDisplayName</key><string>ShareX-Lite</string>
   <key>CFBundleExecutable</key><string>sharex</string>
   <key>CFBundleIconFile</key><string>ShareX</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -309,13 +279,13 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
 if command -v hdiutil >/dev/null; then
-  dmg_path="$out/ShareX-$version-macos-$arch.dmg"
+  dmg_path="$out/ShareX-Lite-$version-macos-$arch.dmg"
   mkdir "$staging/dmg"
   cp -R "$app" "$staging/dmg/"
   ln -s /Applications "$staging/dmg/Applications"
   rm -f "$dmg_path"
   for attempt in 1 2 3; do
-    hdiutil create -volname "ShareX $version" -srcfolder "$staging/dmg" -fs HFS+ -format UDZO "$dmg_path" >/dev/null && break
+    hdiutil create -volname "ShareX-Lite $version" -srcfolder "$staging/dmg" -fs HFS+ -format UDZO "$dmg_path" >/dev/null && break
     [ "$attempt" = 3 ] && { echo "hdiutil could not create $dmg_path" >&2; exit 1; }
     rm -f "$dmg_path"
     sleep 10
@@ -334,12 +304,12 @@ if command -v hdiutil >/dev/null; then
   echo "Disk image: $dmg_path ($signed)"
 fi
 
-zip_path="$out/ShareX-$version-macos-$arch.zip"
+zip_path="$out/ShareX-Lite-$version-macos-$arch.zip"
 rm -f "$zip_path"
 if command -v ditto >/dev/null; then
   ditto -c -k --keepParent "$app" "$zip_path"
 else
-  (cd "$staging" && zip -qry "$zip_path" ShareX.app)
+  (cd "$staging" && zip -qry "$zip_path" ShareX-Lite.app)
 fi
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ] && can_notarize && xcrun stapler validate -q "$app" 2>/dev/null; then
   stapling="$zip_path.stapling"

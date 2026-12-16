@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = REPO / "packaging" / "licenses"
 
 # The executables and targets of .github/workflows/build.yml.
-BINARIES = ("sharex", "sharex-trigger", "sharex-native-messaging-host", "sharex-launcher")
+BINARIES = ("sharex", "sharex-trigger")
 TARGETS = (
     "x86_64-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
@@ -59,6 +59,8 @@ NESTED = {
     ("markup5ever_rcdom", "html5lib-tests/LICENSE"): False,
     ("markup5ever_rcdom", "html5lib-tests/lint_lib/_vendor/funcparserlib/LICENSE"): False,
     ("markup5ever_rcdom", "xml5lib-tests/LICENSE"): False,
+    ("nsh-base", "fonts/katex.LICENSE.txt"): False,  # math feature is off
+    ("nsh-base", "src/emoji_picker/emoji.LICENSE.txt"): True,
     ("petgraph", "assets/images/LICENSE.md"): False,
     ("regex-syntax", "src/unicode_tables/LICENSE-UNICODE"): True,
     ("ring", "src/polyfill/once_cell/LICENSE-APACHE"): True,
@@ -78,46 +80,18 @@ NESTED = {
 TEMPLATE_ORDER = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSL-1.0")
 
 # What is built or copied into the packages without being a crate: (heading, text before the licence, licence file).
-# ONNX Runtime's and DirectML's own files, and libjpeg-turbo_license.txt, are written beside this one by build scripts.
 OTHER = (
     (
-        "libjpeg-turbo (JPEG writer)",
-        "This software is based in part on the work of the Independent JPEG Group.\n\nShareX's JPEG writer adapts code "
-        "from libjpeg-turbo (https://libjpeg-turbo.org). Its licence is in libjpeg-turbo_license.txt beside this file.",
-        None,
-    ),
-    (
-        "PaddleOCR models (Models/)",
-        "The OCR models PP-OCRv6_small_det and PP-OCRv6_small_rec, https://github.com/PaddlePaddle/PaddleOCR",
-        "packaging/licenses/PaddleOCR.txt",
-    ),
-    (
-        "Inter font",
-        "Built into ShareX, with ShareXPasswordMask, a small font made from it.",
-        "crates/sharex-ui/assets/fonts/Inter-LICENSE.txt",
-    ),
-    (
         "Skia",
-        "ShareX's path scan converters, hairlines, strokes and some effects are ported from Skia, https://skia.org",
+        "ShareX-Lite's path scan converters, hairlines, strokes and some effects are ported from Skia, https://skia.org",
         "packaging/licenses/Skia.txt",
-    ),
-    (
-        ".NET Windows Forms cursors",
-        "The image editor's split, no-move and pan cursors are the files of Windows Forms, "
-        "https://github.com/dotnet/winforms",
-        "packaging/licenses/dotnet.txt",
-    ),
-    (
-        "Unicode data",
-        "The emoji catalog's names and the Windows time zone table (from CLDR) are Unicode data.",
-        "packaging/licenses/Unicode-3.0.txt",
     ),
     (
         "Rust standard library",
         "Linked into every executable, https://github.com/rust-lang/rust. Used under the MIT licence.",
         ("MIT", "The Rust Project contributors"),
     ),
-    ("SQLite", "Built into ShareX. SQLite is in the public domain, https://sqlite.org/copyright.html", None),
+    ("SQLite", "Built into ShareX-Lite. SQLite is in the public domain, https://sqlite.org/copyright.html", None),
 )
 
 

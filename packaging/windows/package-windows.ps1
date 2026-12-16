@@ -38,34 +38,20 @@ if (-not $Version) {
 
 $targetTriple = if ($Arch -eq "arm64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
 if (-not $PrebuiltDir) {
-    Write-Host "Building ShareX $Version for $targetTriple (profile=dist)..."
-    & cargo build --manifest-path $cargoTomlPath --profile dist --target $targetTriple -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+    Write-Host "Building ShareX-Lite $Version for $targetTriple (profile=release-fast)..."
+    & cargo build --manifest-path $cargoTomlPath --profile release-fast --target $targetTriple -p sharex -p sharex-trigger --locked
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build failed with exit code $LASTEXITCODE"
     }
-    $PrebuiltDir = Join-Path $repoRoot "target\$targetTriple\dist"
+    $PrebuiltDir = Join-Path $repoRoot "target\$targetTriple\release-fast"
 }
 
 $resolvedPrebuilt = (Resolve-Path $PrebuiltDir).Path
-foreach ($requiredExe in @("sharex.exe", "sharex-trigger.exe", "sharex-native-messaging-host.exe")) {
+foreach ($requiredExe in @("sharex.exe", "sharex-trigger.exe")) {
     $exePath = Join-Path $resolvedPrebuilt $requiredExe
     if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
         throw "Missing prebuilt Windows binary: $exePath"
     }
-}
-# ONNX Runtime for OCR and the Background remover, put next to the executables by sharex-onnx's build script and
-# copied below with the other DLLs. Without it the release would start but OCR would report ONNX Runtime missing.
-# Their licences and notices are in Licenses\.
-foreach ($requiredFile in @("onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll", "Licenses\Microsoft.ML.OnnxRuntime.DirectML_license.txt", "Licenses\Microsoft.ML.OnnxRuntime.DirectML_ThirdPartyNotices.txt", "Licenses\Microsoft.AI.DirectML_license.txt", "Licenses\Microsoft.AI.DirectML_ThirdPartyNotices.txt")) {
-    $filePath = Join-Path $resolvedPrebuilt $requiredFile
-    if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
-        throw "Missing $filePath (sharex-onnx's build script copies it there; see its build warnings)"
-    }
-}
-# The Independent JPEG Group's acknowledgement for the JPEG writer, written by sharex-tools' build script.
-$ijgNotice = Join-Path $resolvedPrebuilt "Licenses\libjpeg-turbo_license.txt"
-if (-not (Test-Path -LiteralPath $ijgNotice -PathType Leaf)) {
-    throw "Missing $ijgNotice (sharex-tools' build script writes it)"
 }
 
 # Every crate's and other third-party notice is written from Cargo.lock into the staged Licenses folder (#1354). Each
@@ -97,7 +83,6 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 try {
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex.exe") -Destination (Join-Path $stageDir "sharex.exe") -Force
     Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex-trigger.exe") -Destination (Join-Path $stageDir "sharex-trigger.exe") -Force
-    Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "sharex-native-messaging-host.exe") -Destination (Join-Path $stageDir "sharex-native-messaging-host.exe") -Force
     # FFmpeg for recording and the video tools, put in the prebuilt folder by the release workflow (its licence comes
     # with the Licenses folder). A local package without it records with the FFmpeg the user sets up.
     $ffmpegPath = Join-Path $resolvedPrebuilt "ffmpeg.exe"
@@ -110,7 +95,12 @@ try {
     Get-ChildItem -Path $resolvedPrebuilt -Filter "*.dll" -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stageDir $_.Name) -Force
     }
-    Copy-Item -LiteralPath (Join-Path $resolvedPrebuilt "Licenses") -Destination (Join-Path $stageDir "Licenses") -Recurse -Force
+    $prebuiltLicenses = Join-Path $resolvedPrebuilt "Licenses"
+    if (Test-Path -LiteralPath $prebuiltLicenses -PathType Container) {
+        Copy-Item -LiteralPath $prebuiltLicenses -Destination (Join-Path $stageDir "Licenses") -Recurse -Force
+    } else {
+        New-Item -ItemType Directory -Path (Join-Path $stageDir "Licenses") -Force | Out-Null
+    }
     # With -UsePrebuiltNotices the notices came with the Licenses folder copied above.
     if (-not $UsePrebuiltNotices) {
         $pythonArgs = @($python | Select-Object -Skip 1)
@@ -120,31 +110,11 @@ try {
         }
     }
 
-    foreach ($manifest in @("host-manifest-chrome.json", "host-manifest-firefox.json")) {
-        $fromPrebuilt = Join-Path $resolvedPrebuilt $manifest
-        $fromRepo = Join-Path $repoRoot "crates\sharex-native-messaging-host\assets\$manifest"
-        $src = if (Test-Path -LiteralPath $fromPrebuilt) { $fromPrebuilt } else { $fromRepo }
-        Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir $manifest) -Force
-    }
-
     $iconFromPrebuilt = Join-Path $resolvedPrebuilt "ShareX_File_Icon.ico"
     $iconFromRepo = Join-Path $repoRoot "crates\sharex\assets\ShareX_File_Icon.ico"
     $iconSrc = if (Test-Path -LiteralPath $iconFromPrebuilt) { $iconFromPrebuilt } else { $iconFromRepo }
-    Copy-Item -LiteralPath $iconSrc -Destination (Join-Path $stageDir "ShareX_File_Icon.ico") -Force
-
-    $modelsDest = Join-Path $stageDir "Models"
-    $modelsPrebuilt = Join-Path $resolvedPrebuilt "Models"
-    if (Test-Path -LiteralPath $modelsPrebuilt -PathType Container) {
-        Copy-Item -LiteralPath $modelsPrebuilt -Destination $modelsDest -Recurse -Force
-    } else {
-        New-Item -ItemType Directory -Path $modelsDest -Force | Out-Null
-        foreach ($model in @("PP-OCRv6_small_det", "PP-OCRv6_small_rec")) {
-            $mDir = Join-Path $modelsDest $model
-            New-Item -ItemType Directory -Path $mDir -Force | Out-Null
-            foreach ($file in @("inference.onnx", "inference.yml")) {
-                Copy-Item -LiteralPath (Join-Path $repoRoot "crates\sharex-ocr\models\$model\$file") -Destination (Join-Path $mDir $file) -Force
-            }
-        }
+    if (Test-Path -LiteralPath $iconSrc) {
+        Copy-Item -LiteralPath $iconSrc -Destination (Join-Path $stageDir "ShareX_File_Icon.ico") -Force
     }
 
     Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE.txt") -Destination (Join-Path $stageDir "LICENSE.txt") -Force
@@ -154,7 +124,7 @@ try {
     Copy-Item -LiteralPath $stageDir -Destination $portableStage -Recurse -Force
     New-Item -ItemType File -Path (Join-Path $portableStage "Portable") -Force | Out-Null
 
-    $portableZip = Join-Path $resolvedOutput "ShareX-$Version-portable-$Arch.zip"
+    $portableZip = Join-Path $resolvedOutput "ShareX-Lite-$Version-portable-$Arch.zip"
     if (Test-Path -LiteralPath $portableZip) {
         Remove-Item -LiteralPath $portableZip -Force
     }
@@ -197,7 +167,7 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "ISCC.exe failed with exit code $LASTEXITCODE"
         }
-        Write-Host "Setup exe: $(Join-Path $resolvedOutput "ShareX-$Version-setup-$Arch.exe")"
+        Write-Host "Setup exe: $(Join-Path $resolvedOutput "ShareX-Lite-$Version-setup-$Arch.exe")"
     }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

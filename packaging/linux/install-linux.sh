@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds/stages ShareX and installs it for the current user (no root needed), or creates a tar.gz tarball.
+# Builds/stages ShareX-Lite and installs it for the current user (no root needed), or creates a tar.gz tarball.
 #
 #   packaging/linux/install-linux.sh                        build and install to ~/.local
-#   packaging/linux/install-linux.sh --package DIR          build/stage ShareX-<version>-linux-<arch>.tar.gz into DIR
+#   packaging/linux/install-linux.sh --package DIR          build/stage ShareX-Lite-<version>-linux-<arch>.tar.gz into DIR
 #   packaging/linux/install-linux.sh --prebuilt-dir D --package DIR
 #   ./install.sh                                            inside an extracted package: install it
 #   packaging/linux/install-linux.sh --uninstall            remove it again (settings and screenshots are kept)
@@ -16,25 +16,23 @@ usage() {
 Usage: install-linux.sh [options]
 
 Options:
-  --package <dir>        Create ShareX-<version>-linux-<arch>.tar.gz in <dir>
-  --prebuilt-dir <dir>   Use prebuilt sharex, sharex-trigger, sharex-native-messaging-host, and Models/ from <dir>
+  --package <dir>        Create ShareX-Lite-<version>-linux-<arch>.tar.gz in <dir>
+  --prebuilt-dir <dir>   Use prebuilt sharex and sharex-trigger from <dir>
   --version <X.Y.Z>      Override version (default: [workspace.package] version in Cargo.toml)
   --arch <x64|arm64>     Override target architecture label (default: from uname -m)
-  --uninstall            Uninstall ShareX from PREFIX
+  --uninstall            Uninstall ShareX-Lite from PREFIX
   -h, --help             Show this help
 USAGE
 }
 
 prefix="${PREFIX:-$HOME/.local}"
 destdir="${DESTDIR:-}"
-app_dir="$prefix/lib/sharex/app"
-bin_link="$prefix/bin/sharex"
-trigger_link="$prefix/bin/sharex-trigger"
-desktop_file="$prefix/share/applications/sharex.desktop"
-icon_file="$prefix/share/icons/hicolor/256x256/apps/sharex.png"
-license_file="$prefix/share/licenses/sharex/LICENSE.txt"
-browser_host="$app_dir/sharex-native-messaging-host"
-config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+app_dir="$prefix/lib/sharex-lite/app"
+bin_link="$prefix/bin/sharex-lite"
+trigger_link="$prefix/bin/sharex-lite-trigger"
+desktop_file="$prefix/share/applications/sharex-lite.desktop"
+icon_file="$prefix/share/icons/hicolor/256x256/apps/sharex-lite.png"
+license_file="$prefix/share/licenses/sharex-lite/LICENSE.txt"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 packaged=false
@@ -116,27 +114,6 @@ running_pids() {
   return 0
 }
 
-user_manifest_folders() {
-  local found=false folder
-  for folder in google-chrome google-chrome-beta google-chrome-unstable chromium BraveSoftware/Brave-Browser microsoft-edge vivaldi; do
-    [ -d "$config_home/$folder" ] && { echo "chrome $config_home/$folder/NativeMessagingHosts"; found=true; }
-  done
-  $found || echo "chrome $config_home/google-chrome/NativeMessagingHosts"
-  found=false
-  for folder in .mozilla .librewolf .waterfox; do
-    [ -d "$HOME/$folder" ] && { echo "firefox $HOME/$folder/native-messaging-hosts"; found=true; }
-  done
-  $found || echo "firefox $HOME/.mozilla/native-messaging-hosts"
-}
-
-manifest_name() { [ "$1" = chrome ] && echo com.getsharex.sharex.json || echo ShareX.json; }
-
-write_manifest() {
-  mkdir -p "$2"
-  sed -e '1s/^\xEF\xBB\xBF//' -e "s|\"path\": \".*\"|\"path\": \"$browser_host\"|" \
-    "$source_app/host-manifest-$1.json" >"$2/$(manifest_name "$1")"
-}
-
 stop_running() {
   local pids
   pids="$(running_pids)"
@@ -153,13 +130,9 @@ if [ $do_uninstall -eq 1 ]; then
   stop_running
   rm -rf "$app_dir"
   rm -f "$bin_link" "$trigger_link" "$desktop_file" "$icon_file" "$license_file"
-  user_manifest_folders | while read -r family folder; do
-    manifest="$folder/$(manifest_name "$family")"
-    [ -f "$manifest" ] && grep -qsF "\"$browser_host\"" "$manifest" && rm -f "$manifest"
-  done
-  rmdir "$prefix/lib/sharex" "$prefix/share/licenses/sharex" 2>/dev/null || true
+  rmdir "$prefix/lib/sharex-lite" "$prefix/share/licenses/sharex-lite" 2>/dev/null || true
   command -v update-desktop-database >/dev/null && update-desktop-database "$prefix/share/applications" 2>/dev/null || true
-  echo "ShareX removed. Settings and screenshots were kept."
+  echo "ShareX-Lite removed. Settings and screenshots were kept."
   exit 0
 fi
 
@@ -187,45 +160,21 @@ else
   if [ -n "$prebuilt_dir" ]; then
     [ -x "$prebuilt_dir/sharex" ] || { echo "Missing prebuilt binary: $prebuilt_dir/sharex" >&2; exit 1; }
     [ -x "$prebuilt_dir/sharex-trigger" ] || { echo "Missing prebuilt binary: $prebuilt_dir/sharex-trigger" >&2; exit 1; }
-    [ -x "$prebuilt_dir/sharex-native-messaging-host" ] || { echo "Missing prebuilt binary: $prebuilt_dir/sharex-native-messaging-host" >&2; exit 1; }
     build_out="$prebuilt_dir"
   else
     command -v cargo >/dev/null || { echo "cargo is required to build from source." >&2; exit 1; }
-    echo "Building ShareX ($rid, profile=dist)..."
-    cargo build --manifest-path "$repo/Cargo.toml" --profile dist -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
-    build_out="$repo/target/dist"
+    echo "Building ShareX-Lite ($rid, profile=release-fast)..."
+    cargo build --manifest-path "$repo/Cargo.toml" --profile release-fast -p sharex -p sharex-trigger --locked
+    build_out="$repo/target/release-fast"
   fi
 
-  mkdir -p "$staging/app"
+  mkdir -p "$staging/app/Licenses"
   cp -a "$build_out/sharex" "$staging/app/sharex"
   cp -a "$build_out/sharex-trigger" "$staging/app/sharex-trigger"
-  cp -a "$build_out/sharex-native-messaging-host" "$staging/app/sharex-native-messaging-host"
-  chmod +x "$staging/app/sharex" "$staging/app/sharex-trigger" "$staging/app/sharex-native-messaging-host"
-  cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-chrome.json" "$staging/app/host-manifest-chrome.json"
-  cp -a "$repo/crates/sharex-native-messaging-host/assets/host-manifest-firefox.json" "$staging/app/host-manifest-firefox.json"
-  # ONNX Runtime for OCR and the Background remover, put next to the executables by sharex-onnx's build script.
-  # Their licence and notices are in Licenses/.
-  for file in libonnxruntime.so libonnxruntime_providers_shared.so Licenses/Microsoft.ML.OnnxRuntime_license.txt Licenses/Microsoft.ML.OnnxRuntime_ThirdPartyNotices.txt; do
-    [ -f "$build_out/$file" ] || { echo "Missing $build_out/$file (sharex-onnx's build script copies it there; see its build warnings)" >&2; exit 1; }
-  done
-  # The Independent JPEG Group's acknowledgement for the JPEG writer, written by sharex-tools' build script.
-  [ -f "$build_out/Licenses/libjpeg-turbo_license.txt" ] || { echo "Missing $build_out/Licenses/libjpeg-turbo_license.txt (sharex-tools' build script writes it)" >&2; exit 1; }
-  cp -a "$build_out/libonnxruntime.so" "$build_out/libonnxruntime_providers_shared.so" "$staging/app/"
-  cp -a "$build_out/Licenses" "$staging/app/Licenses"
-  # Every crate's and other third-party notice, written from Cargo.lock (#1354).
+  chmod +x "$staging/app/sharex" "$staging/app/sharex-trigger"
+  # Every crate's and other third-party notice, written from Cargo.lock.
   python3 "$repo/scripts/third-party-notices.py" --output "$staging/app/Licenses/ThirdPartyNotices.txt"
   chmod 644 "$staging/app/Licenses/ThirdPartyNotices.txt"
-
-  if [ -d "$build_out/Models" ]; then
-    cp -a "$build_out/Models" "$staging/app/Models"
-  else
-    mkdir -p "$staging/app/Models"
-    for model in PP-OCRv6_small_det PP-OCRv6_small_rec; do
-      mkdir -p "$staging/app/Models/$model"
-      cp -a "$repo/crates/sharex-ocr/models/$model/inference.onnx" "$staging/app/Models/$model/"
-      cp -a "$repo/crates/sharex-ocr/models/$model/inference.yml" "$staging/app/Models/$model/"
-    done
-  fi
 
   # Everyone can read what is installed: files copied from a build cache made under a strict umask keep its mode, and a
   # .deb or .rpm would then install them readable by root only.
@@ -284,7 +233,7 @@ if [ -n "$out" ]; then
   else
     version="$(read_workspace_version "$repo/Cargo.toml")"
   fi
-  name="ShareX-$version-$rid"
+  name="ShareX-Lite-$version-$rid"
   mkdir -p "$out" "$staging/$name"
   cp -a "$source_app" "$staging/$name/app"
   cp -a "$icon_source" "$staging/$name/sharex.png"
@@ -298,10 +247,10 @@ if [ -n "$out" ]; then
 fi
 
 [ -n "$destdir" ] || stop_running
-mkdir -p "$destdir$prefix/lib/sharex" "$destdir$prefix/bin" "$destdir$(dirname "$desktop_file")" "$destdir$(dirname "$icon_file")" "$destdir$(dirname "$license_file")"
+mkdir -p "$destdir$prefix/lib/sharex-lite" "$destdir$prefix/bin" "$destdir$(dirname "$desktop_file")" "$destdir$(dirname "$icon_file")" "$destdir$(dirname "$license_file")"
 rm -rf "$destdir$app_dir"
 cp -a "$source_app" "$destdir$app_dir"
-chmod +x "$destdir$app_dir/sharex" "$destdir$app_dir/sharex-trigger" "$destdir$app_dir/sharex-native-messaging-host"
+chmod +x "$destdir$app_dir/sharex" "$destdir$app_dir/sharex-trigger"
 if [ -f "$destdir$app_dir/ffmpeg" ]; then
   chmod +x "$destdir$app_dir/ffmpeg"
 fi
@@ -313,13 +262,13 @@ cp -a "$icon_source" "$destdir$icon_file"
 cat >"$destdir$desktop_file" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=ShareX
+Name=ShareX-Lite
 GenericName=Screenshot and upload tool
 Comment=Capture, annotate and share screenshots
 Exec=$bin_link %F
-Icon=sharex
+Icon=sharex-lite
 Terminal=false
-StartupWMClass=ShareX
+StartupWMClass=ShareX-Lite
 Categories=Graphics;Utility;
 Actions=Region;FullScreen;Window;
 X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
@@ -338,16 +287,11 @@ Exec=$bin_link -ActiveWindow
 DESKTOP
 
 if [ -n "$destdir" ]; then
-  for folder in /etc/opt/chrome/native-messaging-hosts /etc/chromium/native-messaging-hosts /etc/opt/edge/native-messaging-hosts; do
-    write_manifest chrome "$destdir$folder"
-  done
-  write_manifest firefox "$destdir$prefix/lib/mozilla/native-messaging-hosts"
   echo "Staged in $destdir$prefix"
   exit 0
 fi
 
-user_manifest_folders | while read -r family folder; do write_manifest "$family" "$folder"; done
 command -v update-desktop-database >/dev/null && update-desktop-database "$prefix/share/applications" 2>/dev/null || true
 
 echo "Installed to $app_dir"
-echo "Start it from your application menu or run: sharex"
+echo "Start it from your application menu or run: sharex-lite"

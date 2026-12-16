@@ -5,23 +5,23 @@ usage() {
   cat <<'USAGE'
 Usage: run-release-sequence.sh [sequence-options] [-- bump-script-options]
 
-Run the ShareX-Rust release flow in strict order:
+Run the ShareX-Lite release flow in strict order:
   1) Git maintenance & clean-tree verification
-  2) sharex-changelog verification (`../sharex.github.io/changelog.md`)
+  2) Changelog verification (`CHANGELOG.md`)
   3) Build/test pre-check + version bump, commit, push, and tag (`vX.Y.Z`)
   4) Optional: monitor tag-triggered release workflow (`--monitor`)
-  5) Verify ShareX-named release assets, the release manifest & standard release body
-  6) Optional: sign the release manifest (`--sign-release`, before the release is published)
+  5) Verify ShareX-Lite release assets & standard release body
+  6) Optional: sign the release manifest (`--sign-release`, ShareX-Rust only)
   7) Apply release channel policy (`--prerelease` / `--latest`)
-  8) Publish updated `changelog.md` in `../sharex.github.io`
+  8) Publish external changelog repo if `--changelog-path` points outside this repo
 
 Sequence options:
   --skip-maintenance             Skip Step 1 git pull/fetch prep
   --auto-commit                  Auto-commit dirty working tree before maintenance pull
-  --assume-changelog-done        Skip Step 2 interactive prompt (still verifies changelog.md)
+  --assume-changelog-done        Skip Step 2 interactive prompt (still verifies CHANGELOG.md)
   --skip-changelog               Bypass Step 2 changelog verification and Step 7b push
-  --changelog-path <path>        Path to changelog.md (default: ../sharex.github.io/changelog.md)
-  --no-changelog-push            Do not commit/push changelog.md after release succeeds
+  --changelog-path <path>        Path to changelog file (default: CHANGELOG.md)
+  --no-changelog-push            Do not commit/push external changelog repo after release succeeds
   --skip-precheck                Skip cargo test / cargo check --release before bumping
   --monitor                      Poll the tag-triggered GitHub workflow until completion
   --monitor-interval <sec>       Poll interval in seconds (default: 120)
@@ -31,7 +31,7 @@ Sequence options:
   --sign-release                 Sign the release manifest with sign-release.yml before the release is published
   --repo <owner/name>            GitHub repository override (default: inferred from origin URL)
   --push-remote <name>           Git remote for branch/tag push (default: origin)
-  --branch <name>                Required branch name (default: rust)
+  --branch <name>                Required branch name (default: main)
   --set-prerelease               Force GitHub release as pre-release
   --no-prerelease                Force GitHub release as stable (latest)
   --keep-draft                   Keep GitHub release in draft state instead of publishing
@@ -170,7 +170,7 @@ changelog_has_version_section() {
   local changelog="$1"
   local version="$2"
   local escaped="${version//./\\.}"
-  grep -Eq "^## (\[ShareX ${escaped}\]|ShareX ${escaped}|\[v${escaped}\]|v${escaped})([^0-9.]|$)|\{#v${escaped}\}" "$changelog"
+  grep -Eq "^## (\[ShareX-Lite ${escaped}\]|ShareX-Lite ${escaped}|\[ShareX ${escaped}\]|ShareX ${escaped}|\[v${escaped}\]|v${escaped})([^0-9.]|$)|\{#v${escaped}\}" "$changelog"
 }
 
 run_changelog_step() {
@@ -182,7 +182,7 @@ run_changelog_step() {
     return 0
   fi
 
-  echo "Step 2: verifying sharex-changelog section for ShareX $target_version in $CHANGELOG_PATH..."
+  echo "Step 2: verifying changelog section for ShareX-Lite $target_version in $CHANGELOG_PATH..."
   if [[ $ASSUME_CHANGELOG_DONE -eq 0 ]]; then
     last_tag="$(git tag --merged HEAD --list 'v[0-9]*' --sort=-v:refname | head -n 1 || true)"
     echo "Changelog skill : $CHANGELOG_SKILL"
@@ -194,7 +194,7 @@ run_changelog_step() {
       echo "Commit range    : <no prior v* tag found>"
       git --no-pager log -n 30 --no-merges --reverse --date=short --format='  %h | %an | %ad | %s'
     fi
-    echo "Write '## [ShareX ${target_version}](https://github.com/${GH_TARGET_REPO}/releases/tag/v${target_version}) - $(date +%Y-%m-%d) {#v${target_version}}' in $CHANGELOG_PATH."
+    echo "Write '## [ShareX-Lite ${target_version}](https://github.com/${GH_TARGET_REPO}/releases/tag/v${target_version}) - $(date +%Y-%m-%d)' in $CHANGELOG_PATH."
     read -r -p "Type 'done' after updating $CHANGELOG_PATH: " response </dev/tty
     if [[ "$response" != "done" ]]; then
       echo "Aborted: changelog step not confirmed."
@@ -208,12 +208,12 @@ run_changelog_step() {
   fi
 
   if ! changelog_has_version_section "$CHANGELOG_PATH" "$target_version"; then
-    echo "Error: $CHANGELOG_PATH has no section for ShareX $target_version / {#v$target_version}." >&2
-    echo "Run $CHANGELOG_SKILL first, or pass --skip-changelog to bypass." >&2
+    echo "Error: $CHANGELOG_PATH has no section for ShareX-Lite $target_version / v$target_version." >&2
+    echo "Update $CHANGELOG_PATH first, or pass --skip-changelog to bypass." >&2
     exit 1
   fi
 
-  echo "Step 2 verified: $CHANGELOG_PATH contains ShareX $target_version."
+  echo "Step 2 verified: $CHANGELOG_PATH contains ShareX-Lite $target_version."
 }
 
 run_precheck_step() {
@@ -223,14 +223,14 @@ run_precheck_step() {
   fi
   if passthrough_has_flag "--dry-run"; then
     echo "[dry-run] Would run: cargo test --workspace --lib --tests --bins --locked --profile ci"
-    echo "[dry-run] Would run: cargo check --release -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked"
+    echo "[dry-run] Would run: cargo check --release -p sharex -p sharex-trigger --locked"
     echo "[dry-run] Would run: python3 scripts/third-party-notices.py --check"
     return 0
   fi
 
   echo "Step 3 pre-check: running workspace tests (--profile ci) and release compile check..."
   cargo test --workspace --lib --tests --bins --locked --profile ci
-  cargo check --release -p sharex -p sharex-trigger -p sharex-native-messaging-host --locked
+  cargo check --release -p sharex -p sharex-trigger --locked
   python3 scripts/third-party-notices.py --check
 }
 
@@ -321,52 +321,52 @@ expected_release_asset_names() {
   case "$asset_set" in
     windows-x64)
       cat <<EOF
-ShareX-${version}-setup-x64.exe
-ShareX-${version}-portable-x64.zip
+ShareX-Lite-${version}-setup-x64.exe
+ShareX-Lite-${version}-portable-x64.zip
 EOF
       ;;
     windows)
       cat <<EOF
-ShareX-${version}-setup-x64.exe
-ShareX-${version}-portable-x64.zip
-ShareX-${version}-setup-arm64.exe
-ShareX-${version}-portable-arm64.zip
+ShareX-Lite-${version}-setup-x64.exe
+ShareX-Lite-${version}-portable-x64.zip
+ShareX-Lite-${version}-setup-arm64.exe
+ShareX-Lite-${version}-portable-arm64.zip
 EOF
       ;;
     macos)
       cat <<EOF
-ShareX-${version}-macos-arm64.dmg
-ShareX-${version}-macos-arm64.zip
+ShareX-Lite-${version}-macos-arm64.dmg
+ShareX-Lite-${version}-macos-arm64.zip
 EOF
       ;;
     linux)
       cat <<EOF
-ShareX-${version}-linux-x64.tar.gz
-ShareX-${version}-linux-x64.deb
-ShareX-${version}-linux-x64.rpm
-ShareX-${version}-linux-x64.AppImage
-ShareX-${version}-linux-arm64.tar.gz
-ShareX-${version}-linux-arm64.deb
-ShareX-${version}-linux-arm64.rpm
-ShareX-${version}-linux-arm64.AppImage
+ShareX-Lite-${version}-linux-x64.tar.gz
+ShareX-Lite-${version}-linux-x64.deb
+ShareX-Lite-${version}-linux-x64.rpm
+ShareX-Lite-${version}-linux-x64.AppImage
+ShareX-Lite-${version}-linux-arm64.tar.gz
+ShareX-Lite-${version}-linux-arm64.deb
+ShareX-Lite-${version}-linux-arm64.rpm
+ShareX-Lite-${version}-linux-arm64.AppImage
 EOF
       ;;
     all)
       cat <<EOF
-ShareX-${version}-setup-x64.exe
-ShareX-${version}-portable-x64.zip
-ShareX-${version}-setup-arm64.exe
-ShareX-${version}-portable-arm64.zip
-ShareX-${version}-macos-arm64.dmg
-ShareX-${version}-macos-arm64.zip
-ShareX-${version}-linux-x64.tar.gz
-ShareX-${version}-linux-x64.deb
-ShareX-${version}-linux-x64.rpm
-ShareX-${version}-linux-x64.AppImage
-ShareX-${version}-linux-arm64.tar.gz
-ShareX-${version}-linux-arm64.deb
-ShareX-${version}-linux-arm64.rpm
-ShareX-${version}-linux-arm64.AppImage
+ShareX-Lite-${version}-setup-x64.exe
+ShareX-Lite-${version}-portable-x64.zip
+ShareX-Lite-${version}-setup-arm64.exe
+ShareX-Lite-${version}-portable-arm64.zip
+ShareX-Lite-${version}-macos-arm64.dmg
+ShareX-Lite-${version}-macos-arm64.zip
+ShareX-Lite-${version}-linux-x64.tar.gz
+ShareX-Lite-${version}-linux-x64.deb
+ShareX-Lite-${version}-linux-x64.rpm
+ShareX-Lite-${version}-linux-x64.AppImage
+ShareX-Lite-${version}-linux-arm64.tar.gz
+ShareX-Lite-${version}-linux-arm64.deb
+ShareX-Lite-${version}-linux-arm64.rpm
+ShareX-Lite-${version}-linux-arm64.AppImage
 EOF
       ;;
     *)
@@ -546,14 +546,14 @@ ensure_release_body_and_title() {
   local tag_name="$1"
   local gh_repo="$2"
   local version="${tag_name#v}"
-  local changelog_line="**Changelog:** https://getsharex.com/changelog#${tag_name}"
+  local changelog_line="**Changelog:** https://github.com/${gh_repo}/blob/${tag_name}/CHANGELOG.md"
   local release_json="" existing_body="" checksum_rows="" body_file=""
 
   release_json="$(gh api "repos/${gh_repo}/releases/tags/${tag_name}")"
   existing_body="$(printf '%s' "$release_json" | jq -r '.body // ""')"
 
-  if [[ "$existing_body" == *"$changelog_line"* ]]; then
-    gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX ${version}" >/dev/null
+  if [[ "$existing_body" == *"**Changelog:**"* ]]; then
+    gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX-Lite ${version}" >/dev/null
     echo "Release title & changelog link already present on $tag_name."
     return 0
   fi
@@ -571,15 +571,16 @@ ensure_release_body_and_title() {
     fi
   } > "$body_file"
 
-  gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX ${version}" --notes-file "$body_file" >/dev/null
+  gh release edit "$tag_name" --repo "$gh_repo" --title "ShareX-Lite ${version}" --notes-file "$body_file" >/dev/null
   rm -f "$body_file"
-  echo "Updated release title ('ShareX ${version}') and changelog link on $tag_name."
+  echo "Updated release title ('ShareX-Lite ${version}') and changelog link on $tag_name."
 }
 
 # The channel policy of a repository: a repository that publishes its stable tags as stable releases says so
 # here, and every other repository publishes them as pre-releases.
 default_prerelease_for_repo() {
   case "$1" in
+    fiscava/ShareX-Lite) echo 0 ;;
     ShareX/ShareX) echo 0 ;;
     ShareX/ShareX-Rust) echo 0 ;;
     *) echo 1 ;;
@@ -653,6 +654,11 @@ publish_changelog_repo() {
   changelog_dir="$(cd "$(dirname "$CHANGELOG_PATH")" && pwd -P)"
   changelog_file="$(basename "$CHANGELOG_PATH")"
 
+  if [[ "$changelog_dir" == "$repo_root" ]]; then
+    echo "Step 7b: $CHANGELOG_PATH lives in this repository and was already committed/pushed."
+    return 0
+  fi
+
   if ! git -C "$changelog_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     echo "Warning: $changelog_dir is not a git repo; skipping changelog push." >&2
     return 0
@@ -664,7 +670,7 @@ publish_changelog_repo() {
   fi
 
   git -C "$changelog_dir" add -- "$changelog_file"
-  git -C "$changelog_dir" commit -m "docs(changelog): add ShareX ${version}"
+  git -C "$changelog_dir" commit -m "docs(changelog): add ShareX-Lite ${version}"
   git -C "$changelog_dir" push origin HEAD
   echo "Published changelog commit to $changelog_dir."
 }
@@ -673,7 +679,7 @@ SKIP_MAINTENANCE=0
 AUTO_COMMIT=0
 ASSUME_CHANGELOG_DONE=0
 SKIP_CHANGELOG=0
-CHANGELOG_PATH="../sharex.github.io/changelog.md"
+CHANGELOG_PATH="CHANGELOG.md"
 NO_CHANGELOG_PUSH=0
 SKIP_PRECHECK=0
 MONITOR=0
@@ -683,7 +689,7 @@ WORKFLOW_NAME="Release"
 ASSET_SET="all"
 GH_TARGET_REPO=""
 PUSH_REMOTE="origin"
-TARGET_BRANCH="rust"
+TARGET_BRANCH="main"
 SET_PRERELEASE=""
 KEEP_DRAFT=0
 SIGN_RELEASE=0
@@ -885,4 +891,4 @@ echo "Step 7: applying release channel policy and publishing changelog..."
 apply_release_channel "$tag_name" "$GH_TARGET_REPO" "$SET_PRERELEASE"
 publish_changelog_repo "$new_version"
 
-echo "Release sequence completed for ShareX $new_version ($tag_name) on $GH_TARGET_REPO."
+echo "Release sequence completed for ShareX-Lite $new_version ($tag_name) on $GH_TARGET_REPO."

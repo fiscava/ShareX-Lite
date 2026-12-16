@@ -785,7 +785,7 @@ impl Default for TaskSettingsCapture {
         Self {
             show_cursor: true,
             screenshot_delay: 0.0,
-            capture_transparent: false,
+            capture_transparent: true,
             capture_shadow: true,
             capture_shadow_offset: 100,
             capture_client_area: false,

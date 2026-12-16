@@ -60,14 +60,14 @@ chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 
 [patch.crates-io]
-# Native Shell 0.9.0, pinned to the ShareX/nsh fork (branch sharex-lite, base upstream v0.9.0, built as 0.9.0+kovaforge.1).
+# Native Shell 0.9.0, pinned to the ShareX/nsh fork (branch sharex-lite, base upstream v0.9.0, built as 0.9.0+kovaforge.2).
 # The pin is a commit hash, never a branch name. The fork's PATCHES.md is the ledger of what we changed
 # and why; a patch that upstream takes lets us drop the entry and go back to crates.io.
-nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "94d80141d8353bdb11f45adb777f5beb14aafd94" }
-nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "94d80141d8353bdb11f45adb777f5beb14aafd94" }
-nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "94d80141d8353bdb11f45adb777f5beb14aafd94" }
-nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "94d80141d8353bdb11f45adb777f5beb14aafd94" }
-nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "94d80141d8353bdb11f45adb777f5beb14aafd94" }
+nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "5a79da16e0b1d77fdf211176d86ec2844fab3fc2" }
+nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "5a79da16e0b1d77fdf211176d86ec2844fab3fc2" }
+nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "5a79da16e0b1d77fdf211176d86ec2844fab3fc2" }
+nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "5a79da16e0b1d77fdf211176d86ec2844fab3fc2" }
+nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "5a79da16e0b1d77fdf211176d86ec2844fab3fc2" }
 
 [profile.dev]
 # Keep workspace crates at opt-level 0 for fast incremental UI rebuilds; hot imaging/rendering workspace crates and

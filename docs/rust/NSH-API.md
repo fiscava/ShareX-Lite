@@ -143,8 +143,11 @@ sets the application menu.
 `canvas(painter)` takes a `Painter` (HTML Canvas 2D operations recorded as a `Drawing`, or a closure that returns
 one and re-runs when the signals it reads change) and every native backend draws it (`nsh-platform-linux`,
 `nsh-platform-macos`, `nsh-platform-windows`). `GpuView` needs `nsh-gpu` (wgpu), which ShareX-Lite does not link, so
-the editor does not use it. `Painter::draw_image` takes a URI, not an RGBA buffer, so a canvas cannot show a pixel
-buffer the app just rendered; pixels go through `image(ImageSrc::rgba(..))`.
+the editor does not use it. `Painter::draw_image` takes a URI; a canvas draws a pixel buffer the app rendered with
+`Painter::draw_image_src(&ImageSrc, dest)` and `draw_image_part_src(&ImageSrc, source, dest)` (fork patch #4, source
+rectangle in the buffer's pixels). Build the `ImageSrc::rgba(..)` once and clone it into every frame's painter: the
+canvas keeps the upload by its key, so a redraw costs no new upload (the region overlay's magnifier does this). The
+image is filtered bilinearly when scaled; there is no smoothing switch.
 
 The annotation editor (`crates/sharex-nsh/src/editor.rs`) is two stacked layers in one fixed-aspect box:
 

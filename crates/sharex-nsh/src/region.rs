@@ -9,6 +9,7 @@ use crate::scrolling;
 use crate::state::AppController;
 use crate::tasks;
 use image::RgbaImage;
+use nsh_core::geometry::ScaledPixels;
 use nsh_core::{
     desktop::{DisplayId, WindowAttributes, WindowFrameStyle, WindowKind, WindowLevel, WindowMode},
     element::{ImageSrc, desktop::{self, displays}},
@@ -435,7 +436,74 @@ fn overlay_layer(st: &Session, slice: &Slice) -> AnyElement {
                             .text_xs()
                             .text_color(white()),
                     ),
-            );
+            )
+            .child(magnifier(slice, (ptx, pty), (lx, ly)));
     }
     layer.into_element()
+}
+
+/// Source pixels across the magnifier, and its points per source pixel.
+const MAG_GRID: i32 = 11;
+const MAG_CELL: f32 = 10.0;
+
+/// A zoomed crop of the frozen screen around the pointer, with a pixel grid and the pixel under it outlined, near the
+/// cursor and kept on the monitor. It is a canvas that draws part of the monitor's frozen `ImageSrc`, which was uploaded
+/// once when the overlay opened: a pointer move records a few rectangles and one image part, and uploads nothing.
+fn magnifier(slice: &Slice, pointer: (f64, f64), local: (f32, f32)) -> AnyElement {
+    let side = MAG_GRID as f32 * MAG_CELL;
+    let (w, h) = (slice.logical_w as f32, slice.logical_h as f32);
+    let (lx, ly) = local;
+    let ox = if lx + 24.0 + side < w { lx + 20.0 } else { lx - side - 20.0 }.clamp(0.0, (w - side).max(0.0));
+    let oy = if ly + 24.0 + side < h { ly + 20.0 } else { ly - side - 20.0 }.clamp(0.0, (h - side).max(0.0));
+
+    // The frozen pixel under the pointer, and the part of the grid around it that lies on this monitor.
+    let b = slice.bounds;
+    let (cx, cy) = ((pointer.0 - b.x as f64).floor() as i32, (pointer.1 - b.y as f64).floor() as i32);
+    let half = MAG_GRID / 2;
+    let (left, top) = (cx - half, cy - half);
+    let (x0, y0) = (left.max(0), top.max(0));
+    let (x1, y1) = ((left + MAG_GRID).min(b.width as i32), (top + MAG_GRID).min(b.height as i32));
+
+    let rect = |x: f32, y: f32, rw: f32, rh: f32| Bounds { origin: point(px(x), px(y)), size: size(px(rw), px(rh)) };
+    let mut p = Painter::new().fill_color(rgba(0x0f141cf2)).fill_rect(px(0.0), px(0.0), px(side), px(side));
+    if x1 > x0 && y1 > y0 {
+        let part = Bounds {
+            origin: point(ScaledPixels(x0 as f32), ScaledPixels(y0 as f32)),
+            size: size(ScaledPixels((x1 - x0) as f32), ScaledPixels((y1 - y0) as f32)),
+        };
+        let dest = rect(
+            (x0 - left) as f32 * MAG_CELL,
+            (y0 - top) as f32 * MAG_CELL,
+            (x1 - x0) as f32 * MAG_CELL,
+            (y1 - y0) as f32 * MAG_CELL,
+        );
+        p = p.draw_image_part_src(&slice.src, Some(part), dest);
+    }
+    // The pixel grid.
+    p = p.fill_color(rgba(0x00000047));
+    for i in 0..=MAG_GRID {
+        let at = i as f32 * MAG_CELL - 0.5;
+        p = p.fill_rect(px(at), px(0.0), px(1.0), px(side)).fill_rect(px(0.0), px(at), px(side), px(1.0));
+    }
+    // The crosshair through the pixel under the pointer, then that pixel outlined.
+    let mid = half as f32 * MAG_CELL + MAG_CELL / 2.0;
+    p = p
+        .fill_color(rgba(0xffffff73))
+        .fill_rect(px(mid - 0.5), px(0.0), px(1.0), px(side))
+        .fill_rect(px(0.0), px(mid - 0.5), px(side), px(1.0))
+        .stroke_color(rgb(ACCENT))
+        .line_width(1.5)
+        .stroke_rect(rect(half as f32 * MAG_CELL, half as f32 * MAG_CELL, MAG_CELL, MAG_CELL))
+        .stroke_color(rgba(0xd9e6f5a6))
+        .line_width(1.0)
+        .stroke_rect(rect(0.5, 0.5, side - 1.0, side - 1.0));
+
+    canvas(p)
+        .absolute()
+        .left(px(ox))
+        .top(px(oy))
+        .w(px(side))
+        .h(px(side))
+        .pointer_events(PointerEvents::None)
+        .into_element()
 }

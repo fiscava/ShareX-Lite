@@ -11,11 +11,11 @@ use crate::tasks;
 use image::RgbaImage;
 use nsh_core::geometry::ScaledPixels;
 use nsh_core::{
-    desktop::{DisplayId, WindowAttributes, WindowFrameStyle, WindowKind, WindowLevel, WindowMode},
+    desktop::{Display, DisplayId, WindowAttributes, WindowFrameStyle, WindowKind, WindowLevel, WindowMode},
     element::{ImageSrc, desktop::{self, displays}},
     prelude::*,
 };
-use sharex_capture::{PixelRect, Screenshot, WindowInfo};
+use sharex_capture::{MonitorInfo, PixelRect, Screenshot, WindowInfo};
 use sharex_core::enums::{AfterCaptureTasks, HotkeyType};
 use sharex_core::task_helpers::TaskMetadata;
 use std::sync::{Arc, Mutex};
@@ -137,27 +137,99 @@ fn current_target(st: &Session) -> Option<(PixelRect, Option<u64>)> {
         .or_else(|| st.hovered.map(|(r, h)| (r, Some(h))))
 }
 
-/// The slices of `screenshot`'s monitors on the NSH displays they are on, matched by their origin in points.
+/// Pairs each captured monitor with its NSH display index.
+///
+/// Exact logical-origin matching works on macOS, Linux/Wayland, and uniform-DPI Windows. On mixed-DPI Windows,
+/// `nsh-platform-windows` places displays edge-to-edge in logical points starting from the primary monitor whereas
+/// `sharex-capture` divides each monitor's physical origin by its own scale factor, so unmatched monitors fall back to
+/// `(primary, logical size, scale)` and spatial order.
+fn match_monitors_to_displays(monitors: &[MonitorInfo], list: &[Display]) -> Vec<Option<usize>> {
+    let mut matched = vec![None; monitors.len()];
+    let mut used = vec![false; list.len()];
+
+    // Pass 1: exact logical origin match (within 2 pt).
+    for (mi, info) in monitors.iter().enumerate() {
+        if let Some((di, _)) = list.iter().enumerate().find(|(di, d)| {
+            !used[*di]
+                && (d.bounds.origin.x.0 - info.logical.0).abs() <= 2.0
+                && (d.bounds.origin.y.0 - info.logical.1).abs() <= 2.0
+        }) {
+            matched[mi] = Some(di);
+            used[di] = true;
+        }
+    }
+
+    // Pass 2: mixed-DPI fallback by `(primary, logical size, scale)` in spatial order.
+    let mut rem_monitors: Vec<usize> = (0..monitors.len()).filter(|&i| matched[i].is_none()).collect();
+    if rem_monitors.is_empty() {
+        return matched;
+    }
+    rem_monitors.sort_by_key(|&i| (!monitors[i].primary, monitors[i].bounds.x, monitors[i].bounds.y));
+
+    let mut rem_displays: Vec<usize> = (0..list.len()).filter(|&i| !used[i]).collect();
+    rem_displays.sort_by(|&a, &b| {
+        (!list[a].primary)
+            .cmp(&(!list[b].primary))
+            .then_with(|| list[a].bounds.origin.x.0.total_cmp(&list[b].bounds.origin.x.0))
+            .then_with(|| list[a].bounds.origin.y.0.total_cmp(&list[b].bounds.origin.y.0))
+    });
+
+    for &mi in &rem_monitors {
+        let info = &monitors[mi];
+        if let Some(&di) = rem_displays.iter().find(|&&di| {
+            if used[di] {
+                return false;
+            }
+            let d = &list[di];
+            let scale_ok = d.scale_factor <= 0.0 || (d.scale_factor - info.scale_factor).abs() <= 0.05;
+            d.primary == info.primary
+                && scale_ok
+                && (d.bounds.size.width.0 - info.logical.2).abs() <= 2.0
+                && (d.bounds.size.height.0 - info.logical.3).abs() <= 2.0
+        }) {
+            matched[mi] = Some(di);
+            used[di] = true;
+        }
+    }
+
+    // Pass 3: if all monitors and displays have the same count, pair any leftovers in spatial order.
+    let leftover_m: Vec<usize> = rem_monitors.into_iter().filter(|&i| matched[i].is_none()).collect();
+    let leftover_d: Vec<usize> = rem_displays.into_iter().filter(|&i| !used[i]).collect();
+    if leftover_m.len() == leftover_d.len() {
+        for (mi, di) in leftover_m.into_iter().zip(leftover_d) {
+            matched[mi] = Some(di);
+        }
+    }
+
+    matched
+}
+
+/// The slices of `screenshot`'s monitors on the NSH displays they are on.
 fn slices_of(screenshot: &Screenshot) -> Vec<Slice> {
     let list = displays();
+    let matched = match_monitors_to_displays(&screenshot.monitors, &list);
     let mut out = Vec::new();
-    for info in &screenshot.monitors {
-        let display = list
-            .iter()
-            .find(|d| {
-                (d.bounds.origin.x.0 - info.logical.0).abs() <= 2.0 && (d.bounds.origin.y.0 - info.logical.1).abs() <= 2.0
-            })
-            .or_else(|| (list.len() == 1 && screenshot.monitors.len() == 1).then(|| &list[0]));
-        let Some(display) = display else {
+    for (info, display_idx) in screenshot.monitors.iter().zip(matched) {
+        let Some(display) = display_idx.and_then(|di| list.get(di)) else {
             log::warn!("region overlay: no display for monitor {}", info.name);
             continue;
         };
         let Some(crop) = screenshot.crop(info.bounds) else { continue };
+        let logical_w = if display.bounds.size.width.0.is_finite() && display.bounds.size.width.0 > 0.0 {
+            display.bounds.size.width.0 as f64
+        } else {
+            (info.logical.2 as f64).max(1.0)
+        };
+        let logical_h = if display.bounds.size.height.0.is_finite() && display.bounds.size.height.0 > 0.0 {
+            display.bounds.size.height.0 as f64
+        } else {
+            (info.logical.3 as f64).max(1.0)
+        };
         out.push(Slice {
             display: display.id,
             bounds: info.bounds,
-            logical_w: (info.logical.2 as f64).max(1.0),
-            logical_h: (info.logical.3 as f64).max(1.0),
+            logical_w,
+            logical_h,
             src: ImageSrc::rgba(crop.width(), crop.height(), crop.into_raw()),
         });
         if out.len() == MAX_MONITORS {
@@ -506,4 +578,62 @@ fn magnifier(slice: &Slice, pointer: (f64, f64), local: (f32, f32)) -> AnyElemen
         .h(px(side))
         .pointer_events(PointerEvents::None)
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_monitor(name: &str, primary: bool, bounds: PixelRect, scale: f32) -> MonitorInfo {
+        MonitorInfo {
+            name: name.to_string(),
+            primary,
+            bounds,
+            scale_factor: scale,
+            logical: (
+                bounds.x as f32 / scale,
+                bounds.y as f32 / scale,
+                bounds.width as f32 / scale,
+                bounds.height as f32 / scale,
+            ),
+            id: 0,
+        }
+    }
+
+    fn make_display(id: u64, primary: bool, x: f32, y: f32, w: f32, h: f32, scale: f32) -> Display {
+        let b = Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let mut d = Display::new(DisplayId(id), b, b, primary);
+        d.scale_factor = scale;
+        d
+    }
+
+    #[test]
+    fn matches_mixed_dpi_windows_monitors_when_logical_origins_differ() {
+        // Primary 4K @ 200% (1920x1080 pt) + secondary 1440p @ 100% placed to its right:
+        // sharex-capture divides x=3840 by 1.0 -> logical x=3840, while NSH places it adjacent at x=1920.
+        let monitors = vec![
+            make_monitor("\\\\.\\DISPLAY2", true, PixelRect { x: 0, y: 0, width: 3840, height: 2160 }, 2.0),
+            make_monitor("\\\\.\\DISPLAY1", false, PixelRect { x: 3840, y: 0, width: 2560, height: 1440 }, 1.0),
+        ];
+        let displays = vec![
+            make_display(1, true, 0.0, 0.0, 1920.0, 1080.0, 2.0),
+            make_display(2, false, 1920.0, 0.0, 2560.0, 1440.0, 1.0),
+        ];
+        assert_eq!(match_monitors_to_displays(&monitors, &displays), vec![Some(0), Some(1)]);
+    }
+
+    #[test]
+    fn matches_identical_secondary_monitors_in_spatial_order() {
+        let monitors = vec![
+            make_monitor("LEFT", false, PixelRect { x: -1920, y: 0, width: 1920, height: 1080 }, 1.0),
+            make_monitor("PRIMARY", true, PixelRect { x: 0, y: 0, width: 3840, height: 2160 }, 2.0),
+            make_monitor("RIGHT", false, PixelRect { x: 3840, y: 0, width: 1920, height: 1080 }, 1.0),
+        ];
+        let displays = vec![
+            make_display(1, true, 0.0, 0.0, 1920.0, 1080.0, 2.0),
+            make_display(2, false, 1920.0, 0.0, 1920.0, 1080.0, 1.0),
+            make_display(3, false, -1920.0, 0.0, 1920.0, 1080.0, 1.0),
+        ];
+        assert_eq!(match_monitors_to_displays(&monitors, &displays), vec![Some(2), Some(0), Some(1)]);
+    }
 }

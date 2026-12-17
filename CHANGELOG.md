@@ -1,5 +1,10 @@
 # Changelog
 
+## [ShareX-Lite 0.2.1](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.1) - 2026-12-17
+
+### Highlights
+- **macOS Apple Silicon release packages restored:** Pinned the macOS CI runner to `macos-15` so `ShareX-Lite-0.2.1-macos-arm64.dmg` and `.zip` build and publish alongside Windows and Linux.
+
 ## [ShareX-Lite 0.2.0](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.0) - 2026-12-16
 
 ### Highlights

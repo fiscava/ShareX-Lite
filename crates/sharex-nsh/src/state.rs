@@ -771,7 +771,12 @@ impl AppController {
                 });
 
                 // Inward capture pulse while downloading into the inactive slot.
-                crate::update_fx::start_beam(false, format!("Downloading v{}…", rel.version), || {});
+                crate::update_fx::start_beam(
+                    self,
+                    false,
+                    format!("Downloading v{}…", rel.version),
+                    |_| {},
+                );
 
                 let ctrl = self.clone();
                 let ver = rel.version.clone();
@@ -838,9 +843,8 @@ impl AppController {
                     u.message = Some(format!("Restarting into v{ver}…"));
                 });
 
-                let ctrl = self.clone();
                 let label = format!("Restarting into {} · v{ver}…", target_slot.label());
-                crate::update_fx::start_beam(true, label, move || {
+                crate::update_fx::start_beam(self, true, label, move |ctrl| {
                     let store = ctrl.slot_store();
                     match store.promote_staged() {
                         Ok((manifest, binary)) => {

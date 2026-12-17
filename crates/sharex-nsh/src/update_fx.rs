@@ -10,10 +10,11 @@
 //!   alpha compositing — zero CPU readback, smooth 60 FPS even on 4K displays, with automatic
 //!   fallback when `!shaders_available()`.
 
-use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use crate::state::AppController;
 use nsh_base::theme;
 use nsh_core::{element::shader, prelude::*, shader::Shader};
 
@@ -156,9 +157,7 @@ fn beam_signal() -> Signal<UpdateBeamState> {
     global::<UpdateBeamState>()
 }
 
-thread_local! {
-    static ACTIVE_RUN_ID: RefCell<u64> = const { RefCell::new(0) };
-}
+static ACTIVE_RUN_ID: AtomicU64 = AtomicU64::new(0);
 
 pub fn is_active() -> bool {
     beam_signal().with(|s| s.active)
@@ -173,10 +172,14 @@ pub fn set_viewport(w: f32, h: f32) {
 /// Starts the Optical Aperture & Prism Shutter GPU effect across the main window:
 /// - `direction_out = false`: inward capture pulse (when clicking Update / Download)
 /// - `direction_out = true`: outward 1350 ms prism shutter sweep + 600 ms hold, then calls `on_complete`
+///
+/// Driven from a dedicated timer thread posting via `ctrl.on_ui(...)` so closing a dialog
+/// (such as the About window) can never cancel the animation timer.
 pub fn start_beam(
+    ctrl: &AppController,
     direction_out: bool,
     label: impl Into<String>,
-    on_complete: impl FnOnce() + 'static,
+    on_complete: impl FnOnce(&AppController) + Send + 'static,
 ) {
     let label = label.into();
     log::info!(
@@ -186,11 +189,7 @@ pub fn start_beam(
         label
     );
 
-    let run_id = ACTIVE_RUN_ID.with(|cell| {
-        let mut id = cell.borrow_mut();
-        *id = id.wrapping_add(1);
-        *id
-    });
+    let run_id = ACTIVE_RUN_ID.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
 
     beam_signal().update(|s| {
         s.active = true;
@@ -203,60 +202,57 @@ pub fn start_beam(
         }
     });
 
-    let started = Instant::now();
-    let finish_cb = std::rc::Rc::new(RefCell::new(Some(Box::new(on_complete) as Box<dyn FnOnce()>)));
-
-    fn schedule_frame(
-        run_id: u64,
-        started: Instant,
-        direction_out: bool,
-        finish_cb: std::rc::Rc<RefCell<Option<Box<dyn FnOnce()>>>>,
-    ) {
-        set_timeout(Duration::from_millis(16), move || {
-            let still_current = ACTIVE_RUN_ID.with(|cell| *cell.borrow() == run_id);
-            if !still_current {
-                return;
-            }
-            let elapsed_ms = started.elapsed().as_secs_f32() * 1000.0;
-            let progress = (elapsed_ms / BEAM_MS).clamp(0.0, 1.0);
-
-            if progress < 1.0 {
-                beam_signal().update(|s| {
-                    s.progress = progress;
-                });
-                schedule_frame(run_id, started, direction_out, finish_cb);
-            } else if direction_out {
-                beam_signal().update(|s| {
-                    s.progress = 1.0;
-                    s.holding = true;
-                });
-                let cb_rc = finish_cb.clone();
-                set_timeout(Duration::from_millis(RESTART_HOLD_MS), move || {
-                    let still = ACTIVE_RUN_ID.with(|cell| *cell.borrow() == run_id);
-                    if !still {
-                        return;
-                    }
-                    beam_signal().update(|s| {
-                        s.active = false;
-                        s.holding = false;
+    let ctrl = ctrl.clone();
+    std::thread::Builder::new()
+        .name("sharex-update-fx".into())
+        .spawn(move || {
+            let started = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(16));
+                if ACTIVE_RUN_ID.load(Ordering::SeqCst) != run_id {
+                    return;
+                }
+                let elapsed_ms = started.elapsed().as_secs_f32() * 1000.0;
+                let progress = (elapsed_ms / BEAM_MS).clamp(0.0, 1.0);
+                if progress < 1.0 {
+                    ctrl.on_ui(move |_| {
+                        if ACTIVE_RUN_ID.load(Ordering::SeqCst) == run_id {
+                            beam_signal().update(|s| s.progress = progress);
+                        }
                     });
-                    if let Some(cb) = cb_rc.borrow_mut().take() {
-                        cb();
+                } else {
+                    break;
+                }
+            }
+
+            if direction_out {
+                ctrl.on_ui(move |_| {
+                    if ACTIVE_RUN_ID.load(Ordering::SeqCst) == run_id {
+                        beam_signal().update(|s| {
+                            s.progress = 1.0;
+                            s.holding = true;
+                        });
                     }
                 });
-            } else {
+                std::thread::sleep(Duration::from_millis(RESTART_HOLD_MS));
+                if ACTIVE_RUN_ID.load(Ordering::SeqCst) != run_id {
+                    return;
+                }
+            }
+
+            ctrl.on_ui(move |c| {
+                if ACTIVE_RUN_ID.load(Ordering::SeqCst) != run_id {
+                    return;
+                }
                 beam_signal().update(|s| {
                     s.active = false;
                     s.holding = false;
                 });
-                if let Some(cb) = finish_cb.borrow_mut().take() {
-                    cb();
-                }
-            }
-        });
-    }
-
-    schedule_frame(run_id, started, direction_out, finish_cb);
+                log::info!("update_fx: beam complete (direction_out={})", direction_out);
+                on_complete(c);
+            });
+        })
+        .ok();
 }
 
 fn ease_in_out(t: f32) -> f32 {

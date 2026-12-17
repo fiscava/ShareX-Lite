@@ -10,6 +10,10 @@ use sharex_core::input_key::HotkeyInfo;
 use sharex_core::settings::{
     self, ApplicationConfig, HotkeysConfig, TaskSettings,
 };
+use sharex_core::updater::{
+    GITHUB_RELEASES_API, SlotStore, UpdatePhase, UpdateStatus, is_newer_version,
+    parse_github_release,
+};
 use sharex_history::{History, HistoryQuery, MediaFilter, TimelineEntry, TimelineId, UnifiedTimeline};
 use sharex_uploaders::{RouteStore, UploadersConfig, secrets::PlatformSecretStore};
 use std::collections::{HashMap, VecDeque};
@@ -302,10 +306,11 @@ pub struct UiSignals {
     pub editor_status: Signal<String>,
     pub editor_text_open: Signal<bool>,
     pub editor_text_value: Signal<String>,
+    pub update_status: Signal<UpdateStatus>,
 }
 
 impl UiSignals {
-    pub fn create(start_open: bool) -> Self {
+    pub fn create(start_open: bool, initial_update: UpdateStatus) -> Self {
         Self {
             main_open: signal(start_open),
             settings_open: signal(false),
@@ -352,6 +357,7 @@ impl UiSignals {
             editor_status: signal(String::new()),
             editor_text_open: signal(false),
             editor_text_value: signal(String::new()),
+            update_status: signal(initial_update),
         }
     }
 }
@@ -414,7 +420,11 @@ pub fn controller() -> AppController {
 impl AppController {
     /// Initializes reactive UI signals on the active NSH engine thread.
     pub fn init_ui(&self) -> UiSignals {
-        *self.ui_slot.get_or_init(|| UiSignals::create(self.start_open))
+        *self.ui_slot.get_or_init(|| {
+            let store = self.slot_store();
+            let _ = store.mark_boot_healthy();
+            UiSignals::create(self.start_open, store.initial_status())
+        })
     }
 
     pub fn try_ui(&self) -> Option<UiSignals> {
@@ -613,6 +623,264 @@ impl AppController {
         }
         if !self.core.lock().unwrap().history_loaded {
             self.load_history_async(None);
+        }
+    }
+
+    pub fn slot_store(&self) -> SlotStore {
+        let personal = self.core.lock().unwrap().paths.personal_folder.clone();
+        SlotStore::new(&personal, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn check_for_updates(&self) {
+        let Some(ui) = self.try_ui() else {
+            return;
+        };
+        if matches!(
+            ui.update_status.get_untracked().phase,
+            UpdatePhase::Checking | UpdatePhase::Downloading | UpdatePhase::Restarting
+        ) {
+            return;
+        }
+        let current = env!("CARGO_PKG_VERSION").to_owned();
+        ui.update_status.update(|u| {
+            u.phase = UpdatePhase::Checking;
+            u.message = Some("Checking GitHub Releases…".to_owned());
+        });
+
+        let ctrl = self.clone();
+        std::thread::Builder::new()
+            .name("sharex-update-check".into())
+            .spawn(move || {
+                let output = std::process::Command::new("curl")
+                    .args([
+                        "-fsSL",
+                        "-m",
+                        "12",
+                        "-H",
+                        "User-Agent: ShareX-Lite-Updater",
+                        "-H",
+                        "Accept: application/vnd.github+json",
+                        GITHUB_RELEASES_API,
+                    ])
+                    .output();
+                let result = match output {
+                    Ok(out) if out.status.success() => {
+                        let body = String::from_utf8_lossy(&out.stdout);
+                        parse_github_release(&body)
+                    }
+                    Ok(out) => Err(format!(
+                        "GitHub Releases check failed (exit {}): {}",
+                        out.status.code().unwrap_or(-1),
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    )),
+                    Err(e) => Err(format!("could not run curl: {e}")),
+                };
+
+                ctrl.on_ui(move |c| {
+                    let Some(ui) = c.try_ui() else { return };
+                    match result {
+                        Ok(rel) if is_newer_version(&rel.version, &current) => {
+                            let ver = rel.version.clone();
+                            ui.update_status.update(|u| {
+                                u.phase = UpdatePhase::Available;
+                                u.available = Some(rel);
+                                u.message = Some(format!("ShareX-Lite v{ver} is available"));
+                                u.progress = 0;
+                            });
+                        }
+                        Ok(rel) => {
+                            ui.update_status.update(|u| {
+                                u.phase = UpdatePhase::UpToDate;
+                                u.available = Some(rel);
+                                u.message = Some(format!("Up to date (v{current})"));
+                                u.progress = 0;
+                            });
+                        }
+                        Err(err) => {
+                            ui.update_status.update(|u| {
+                                u.phase = UpdatePhase::Error;
+                                u.message = Some(err);
+                            });
+                        }
+                    }
+                });
+            })
+            .ok();
+    }
+
+    /// Stages a local preview update into the inactive A/B slot so the Restart GPU effect
+    /// and slot handoff can be previewed safely without overwriting the running binary.
+    pub fn stage_preview_update(&self) {
+        let Some(ui) = self.try_ui() else {
+            return;
+        };
+        let store = self.slot_store();
+        let preview_ver = format!("{}-preview", env!("CARGO_PKG_VERSION"));
+        match store.stage_preview(&preview_ver) {
+            Ok(manifest) => {
+                let target_slot = manifest
+                    .staged_slot
+                    .unwrap_or_else(|| manifest.active_slot.inactive());
+                ui.update_status.update(|u| {
+                    u.phase = UpdatePhase::Ready;
+                    u.active_slot = manifest.active_slot;
+                    u.staged_slot = Some(target_slot);
+                    u.staged_version = Some(preview_ver.clone());
+                    u.progress = 100;
+                    u.message = Some(format!(
+                        "v{preview_ver} staged in {} — Ready to restart",
+                        target_slot.label()
+                    ));
+                });
+                self.set_status(Some(format!(
+                    "Staged preview v{preview_ver} in {} — press Restart in the header to preview the GPU effect",
+                    target_slot.label()
+                )));
+            }
+            Err(err) => {
+                ui.update_status.update(|u| {
+                    u.phase = UpdatePhase::Error;
+                    u.message = Some(err);
+                });
+            }
+        }
+    }
+
+    /// Downloads an available release into the inactive A/B slot, or triggers the GPU
+    /// Optical Aperture & Prism Shutter restart sweep when a slot is staged and ready.
+    pub fn download_or_restart_update(&self) {
+        let Some(ui) = self.try_ui() else {
+            return;
+        };
+        let status = ui.update_status.get_untracked();
+        match status.phase {
+            UpdatePhase::Available => {
+                let Some(rel) = status.available.clone() else {
+                    return;
+                };
+                let Some(url) = rel.asset_url.clone() else {
+                    let _ = nsh_core::element::open_url(&rel.html_url);
+                    return;
+                };
+                ui.main_open.set(true);
+                ui.about_open.set(false);
+                ui.update_status.update(|u| {
+                    u.phase = UpdatePhase::Downloading;
+                    u.progress = 20;
+                    u.message = Some(format!("Downloading v{}…", rel.version));
+                });
+
+                // Inward capture pulse while downloading into the inactive slot.
+                crate::update_fx::start_beam(false, format!("Downloading v{}…", rel.version), || {});
+
+                let ctrl = self.clone();
+                let ver = rel.version.clone();
+                std::thread::Builder::new()
+                    .name("sharex-update-download".into())
+                    .spawn(move || {
+                        let out = std::process::Command::new("curl")
+                            .args(["-fsSL", "-m", "120", "-H", "User-Agent: ShareX-Lite-Updater", &url])
+                            .output();
+                        let staged = match out {
+                            Ok(res) if res.status.success() => {
+                                ctrl.slot_store().stage_payload(&ver, &res.stdout)
+                            }
+                            Ok(res) => Err(format!(
+                                "download failed (exit {})",
+                                res.status.code().unwrap_or(-1)
+                            )),
+                            Err(e) => Err(format!("could not run curl: {e}")),
+                        };
+                        ctrl.on_ui(move |c| {
+                            let Some(ui) = c.try_ui() else { return };
+                            match staged {
+                                Ok(manifest) => {
+                                    let slot = manifest
+                                        .staged_slot
+                                        .unwrap_or_else(|| manifest.active_slot.inactive());
+                                    ui.update_status.update(|u| {
+                                        u.phase = UpdatePhase::Ready;
+                                        u.active_slot = manifest.active_slot;
+                                        u.staged_slot = Some(slot);
+                                        u.staged_version = Some(ver.clone());
+                                        u.progress = 100;
+                                        u.message = Some(format!(
+                                            "v{ver} staged in {} — Ready to restart",
+                                            slot.label()
+                                        ));
+                                    });
+                                }
+                                Err(err) => {
+                                    ui.update_status.update(|u| {
+                                        u.phase = UpdatePhase::Error;
+                                        u.message = Some(err);
+                                    });
+                                }
+                            }
+                        });
+                    })
+                    .ok();
+            }
+            UpdatePhase::Ready => {
+                ui.main_open.set(true);
+                ui.about_open.set(false);
+                let target_slot = status
+                    .staged_slot
+                    .unwrap_or_else(|| status.active_slot.inactive());
+                let ver = status
+                    .staged_version
+                    .clone()
+                    .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
+                let is_preview = ver.ends_with("-preview");
+
+                ui.update_status.update(|u| {
+                    u.phase = UpdatePhase::Restarting;
+                    u.message = Some(format!("Restarting into v{ver}…"));
+                });
+
+                let ctrl = self.clone();
+                let label = format!("Restarting into {} · v{ver}…", target_slot.label());
+                crate::update_fx::start_beam(true, label, move || {
+                    let store = ctrl.slot_store();
+                    match store.promote_staged() {
+                        Ok((manifest, binary)) => {
+                            let new_slot = manifest.active_slot;
+                            if is_preview {
+                                let _ = store.mark_boot_healthy();
+                                if let Some(ui) = ctrl.try_ui() {
+                                    ui.update_status.update(|u| {
+                                        u.phase = UpdatePhase::UpToDate;
+                                        u.active_slot = new_slot;
+                                        u.staged_slot = None;
+                                        u.staged_version = None;
+                                        u.progress = 0;
+                                        u.message = Some(format!(
+                                            "Up to date (v{})",
+                                            env!("CARGO_PKG_VERSION")
+                                        ));
+                                    });
+                                }
+                                ctrl.set_status(Some(format!(
+                                    "A/B slot switch preview complete (now on {})",
+                                    new_slot.label()
+                                )));
+                            } else if let Some(bin) = binary {
+                                let _ = std::process::Command::new(bin).spawn();
+                                std::process::exit(0);
+                            }
+                        }
+                        Err(err) => {
+                            if let Some(ui) = ctrl.try_ui() {
+                                ui.update_status.update(|u| {
+                                    u.phase = UpdatePhase::Error;
+                                    u.message = Some(err);
+                                });
+                            }
+                        }
+                    }
+                });
+            }
+            _ => {}
         }
     }
 }

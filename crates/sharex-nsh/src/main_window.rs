@@ -15,6 +15,7 @@ use nsh_core::{
     prelude::*,
 };
 use sharex_core::enums::HotkeyType;
+use sharex_core::updater::UpdatePhase;
 use sharex_history::{MediaFilter, TimelineEntry, TimelineStatus};
 use std::path::Path;
 
@@ -48,6 +49,7 @@ fn main_content(ctrl: AppController) -> impl IntoElement {
 
     view()
         .flex_1()
+        .relative()
         .bg(move || theme().background)
         .on_key_down(move |ev: &KeyEvent| {
             if ev.modifiers.ctrl && ev.key == "," {
@@ -90,6 +92,7 @@ fn main_content(ctrl: AppController) -> impl IntoElement {
                     ViewMode::ListPreview => list_preview_view(ctrl.clone()).into_element(),
                 })),
         )
+        .child(crate::update_fx::update_beam_overlay())
 }
 
 fn header_toolbar(ctrl: AppController) -> impl IntoElement {
@@ -98,6 +101,7 @@ fn header_toolbar(ctrl: AppController) -> impl IntoElement {
     let c_scroll = ctrl.clone();
     let c_rec = ctrl.clone();
     let c_up = ctrl.clone();
+    let c_upd = ctrl.clone();
 
     view()
         .px_4()
@@ -177,6 +181,53 @@ fn header_toolbar(ctrl: AppController) -> impl IntoElement {
                         )),
                 )
                 .child(ui::toolbar_divider())
+                .child(when(
+                    move || {
+                        matches!(
+                            ui_sig.update_status.get().phase,
+                            UpdatePhase::Available
+                                | UpdatePhase::Downloading
+                                | UpdatePhase::Ready
+                                | UpdatePhase::Restarting
+                        )
+                    },
+                    move || {
+                        let c_action = c_upd.clone();
+                        button()
+                            .test_id("header-update-action")
+                            .accessibility_label("Run update action")
+                            .on_press(move || c_action.download_or_restart_update())
+                            .h(px(28.0))
+                            .px(px(12.0))
+                            .rounded(px(6.0))
+                            .bg(move || theme().primary)
+                            .hover(|s| s.opacity(0.9))
+                            .active(|s| s.opacity(0.8))
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                text(move || match ui_sig.update_status.get().phase {
+                                    UpdatePhase::Available => {
+                                        let v = ui_sig
+                                            .update_status
+                                            .get()
+                                            .available
+                                            .map(|r| r.version)
+                                            .unwrap_or_default();
+                                        format!("Update v{v}")
+                                    }
+                                    UpdatePhase::Downloading => "Downloading…".to_owned(),
+                                    UpdatePhase::Ready => "Restart".to_owned(),
+                                    UpdatePhase::Restarting => "Restarting…".to_owned(),
+                                    _ => String::new(),
+                                })
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || theme().primary_foreground),
+                            )
+                    },
+                ))
                 .child(ui::ghost_icon_btn(
                     sharex_icons::app::KEYBOARD,
                     "Hotkeys",

@@ -14,6 +14,7 @@ use nsh_core::{
     prelude::*,
 };
 use sharex_core::settings::SHAREX_VERSION;
+use sharex_core::updater::UpdatePhase;
 use std::sync::OnceLock;
 
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
@@ -207,6 +208,9 @@ pub fn about_dialog(ctrl: AppController) -> impl IntoElement {
             let personal_open = personal_path.clone();
             let sys_info = system_info_text(&personal);
             let copied = signal(false);
+            let ctrl_check = ctrl.clone();
+            let ctrl_stage = ctrl.clone();
+            let ctrl_restart = ctrl.clone();
 
             view()
                 .flex_1()
@@ -330,6 +334,144 @@ pub fn about_dialog(ctrl: AppController) -> impl IntoElement {
                                 .child(
                                     view()
                                         .gap_3p5()
+                                        .child(
+                                            ui::section_card("Updates (A/B Slots)")
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_3()
+                                                        .py(px(2.0))
+                                                        .child(
+                                                            text("Active Slot")
+                                                                .w(px(145.0))
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .text_color(move || theme().muted_foreground),
+                                                        )
+                                                        .child(
+                                                            text(move || {
+                                                                let u = ui_sig.update_status.get();
+                                                                format!(
+                                                                    "{} · v{}",
+                                                                    u.active_slot.label(),
+                                                                    env!("CARGO_PKG_VERSION")
+                                                                )
+                                                            })
+                                                            .text_xs()
+                                                            .text_color(move || theme().foreground),
+                                                        ),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_3()
+                                                        .py(px(2.0))
+                                                        .child(
+                                                            text("Status")
+                                                                .w(px(145.0))
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .text_color(move || theme().muted_foreground),
+                                                        )
+                                                        .child(
+                                                            text(move || {
+                                                                let u = ui_sig.update_status.get();
+                                                                u.message.unwrap_or_else(|| {
+                                                                    format!(
+                                                                        "Up to date (v{})",
+                                                                        env!("CARGO_PKG_VERSION")
+                                                                    )
+                                                                })
+                                                            })
+                                                            .flex_1()
+                                                            .text_xs()
+                                                            .text_color(move || theme().muted_foreground),
+                                                        ),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .pt_1()
+                                                        .child(
+                                                            button()
+                                                                .on_press(move || ctrl_check.check_for_updates())
+                                                                .h(px(28.0))
+                                                                .px(px(12.0))
+                                                                .rounded(px(6.0))
+                                                                .bg(move || theme().primary)
+                                                                .hover(|s| s.opacity(0.9))
+                                                                .active(|s| s.opacity(0.8))
+                                                                .flex_row()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .child(
+                                                                    text(move || {
+                                                                        if ui_sig.update_status.get().phase
+                                                                            == UpdatePhase::Checking
+                                                                        {
+                                                                            "Checking…"
+                                                                        } else {
+                                                                            "Check for Updates"
+                                                                        }
+                                                                    })
+                                                                    .text_xs()
+                                                                    .font_weight(FontWeight::MEDIUM)
+                                                                    .text_color(move || theme().primary_foreground),
+                                                                ),
+                                                        )
+                                                        .child(
+                                                            button()
+                                                                .on_press(move || ctrl_stage.stage_preview_update())
+                                                                .h(px(28.0))
+                                                                .px(px(12.0))
+                                                                .rounded(px(6.0))
+                                                                .border_1()
+                                                                .border_color(move || theme().border)
+                                                                .bg(move || theme().secondary)
+                                                                .hover(|s| s.opacity(0.9))
+                                                                .active(|s| s.opacity(0.75))
+                                                                .flex_row()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .child(
+                                                                    text("Stage & Preview Restart Effect")
+                                                                        .text_xs()
+                                                                        .font_weight(FontWeight::MEDIUM)
+                                                                        .text_color(move || theme().secondary_foreground),
+                                                                ),
+                                                        )
+                                                        .child(when(
+                                                            move || {
+                                                                ui_sig.update_status.get().phase
+                                                                    == UpdatePhase::Ready
+                                                            },
+                                                            move || {
+                                                                let c_now = ctrl_restart.clone();
+                                                                button()
+                                                                    .on_press(move || c_now.download_or_restart_update())
+                                                                    .h(px(28.0))
+                                                                    .px(px(12.0))
+                                                                    .rounded(px(6.0))
+                                                                    .bg(move || theme().primary)
+                                                                    .hover(|s| s.opacity(0.9))
+                                                                    .active(|s| s.opacity(0.8))
+                                                                    .flex_row()
+                                                                    .items_center()
+                                                                    .justify_center()
+                                                                    .child(
+                                                                        text("Restart Now")
+                                                                            .text_xs()
+                                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                                            .text_color(move || theme().primary_foreground),
+                                                                    )
+                                                            },
+                                                        )),
+                                                ),
+                                        )
                                         .child(
                                             ui::section_card("Dependencies & Runtime")
                                                 .child(dep_row(

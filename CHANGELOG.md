@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+- **A/B slot self-updater & GPU Restart UI effect:** Added atomic A/B slot staging (`slots.json` + rollback skiplist) with GitHub Releases update checking in the About window (`Updates (A/B Slots)`), a header `Update` / `Restart` pill in the Unified Main Window, a **Stage & Preview Restart Effect** button, and a signature WGSL GPU **Optical Aperture & Prism Shutter Pulse** overlay that radiates across the main window on restart.
+
 ## [ShareX-Lite 0.2.1](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.1) - 2026-12-17
 
 ### Highlights

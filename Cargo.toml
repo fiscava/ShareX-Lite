@@ -31,9 +31,9 @@ sharex-record = { path = "crates/sharex-record" }
 nsh-core = { version = "0.10.0", default-features = false }
 nsh-base = { version = "0.10.0", default-features = false }
 # `layer-shell`: the fork puts full-screen aboveDock windows on the Wayland overlay layer (needs gtk4-layer-shell to link).
-nsh-platform-linux = { version = "0.10.0", default-features = false, features = ["svg", "webp", "layer-shell"] }
-nsh-platform-macos = { version = "0.10.0", default-features = false, features = ["svg"] }
-nsh-platform-windows = { version = "0.10.0", default-features = false, features = ["svg", "webp"] }
+nsh-platform-linux = { version = "0.10.0", default-features = false, features = ["svg", "webp", "layer-shell", "shader"] }
+nsh-platform-macos = { version = "0.10.0", default-features = false, features = ["svg", "shader"] }
+nsh-platform-windows = { version = "0.10.0", default-features = false, features = ["svg", "webp", "shader"] }
 
 # Imaging.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico", "tiff"] }

@@ -16,6 +16,7 @@ pub mod tasks;
 pub mod thumbs;
 pub mod toast;
 pub mod ui;
+pub mod update_fx;
 
 #[cfg(target_os = "linux")]
 use nsh_platform_linux as platform;

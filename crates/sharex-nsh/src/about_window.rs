@@ -209,7 +209,6 @@ pub fn about_dialog(ctrl: AppController) -> impl IntoElement {
             let sys_info = system_info_text(&personal);
             let copied = signal(false);
             let ctrl_check = ctrl.clone();
-            let ctrl_stage = ctrl.clone();
             let ctrl_restart = ctrl.clone();
 
             view()
@@ -421,27 +420,6 @@ pub fn about_dialog(ctrl: AppController) -> impl IntoElement {
                                                                     .text_xs()
                                                                     .font_weight(FontWeight::MEDIUM)
                                                                     .text_color(move || theme().primary_foreground),
-                                                                ),
-                                                        )
-                                                        .child(
-                                                            button()
-                                                                .on_press(move || ctrl_stage.stage_preview_update())
-                                                                .h(px(28.0))
-                                                                .px(px(12.0))
-                                                                .rounded(px(6.0))
-                                                                .border_1()
-                                                                .border_color(move || theme().border)
-                                                                .bg(move || theme().secondary)
-                                                                .hover(|s| s.opacity(0.9))
-                                                                .active(|s| s.opacity(0.75))
-                                                                .flex_row()
-                                                                .items_center()
-                                                                .justify_center()
-                                                                .child(
-                                                                    text("Stage & Preview Restart Effect")
-                                                                        .text_xs()
-                                                                        .font_weight(FontWeight::MEDIUM)
-                                                                        .text_color(move || theme().secondary_foreground),
                                                                 ),
                                                         )
                                                         .child(when(

@@ -340,7 +340,7 @@ jobs:
         include:
           - arch: arm64
             target: aarch64-apple-darwin
-            runner: macos-latest
+            runner: macos-15
           # x86_64-apple-darwin omitted: Microsoft's ONNX Runtime NuGet package has no Intel macOS library.
     env:
       HAS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}

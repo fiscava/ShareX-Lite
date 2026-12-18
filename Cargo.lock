@@ -4210,6 +4210,7 @@ dependencies = [
  "sharex-session",
  "sharex-theme",
  "sharex-uploaders",
+ "ureq",
 ]
 
 [[package]]

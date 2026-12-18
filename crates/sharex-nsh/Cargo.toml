@@ -33,6 +33,7 @@ sharex-render.workspace = true
 sharex-session.workspace = true
 sharex-theme.workspace = true
 sharex-uploaders.workspace = true
+ureq = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux.workspace = true

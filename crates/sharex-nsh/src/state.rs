@@ -651,30 +651,13 @@ impl AppController {
         std::thread::Builder::new()
             .name("sharex-update-check".into())
             .spawn(move || {
-                let output = std::process::Command::new("curl")
-                    .args([
-                        "-fsSL",
-                        "-m",
-                        "12",
-                        "-H",
-                        "User-Agent: ShareX-Lite-Updater",
-                        "-H",
-                        "Accept: application/vnd.github+json",
-                        GITHUB_RELEASES_API,
-                    ])
-                    .output();
-                let result = match output {
-                    Ok(out) if out.status.success() => {
-                        let body = String::from_utf8_lossy(&out.stdout);
-                        parse_github_release(&body)
-                    }
-                    Ok(out) => Err(format!(
-                        "GitHub Releases check failed (exit {}): {}",
-                        out.status.code().unwrap_or(-1),
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    )),
-                    Err(e) => Err(format!("could not run curl: {e}")),
-                };
+                let result = updater_http_get(
+                    GITHUB_RELEASES_API,
+                    "application/vnd.github+json",
+                    std::time::Duration::from_secs(12),
+                )
+                .map_err(|e| format!("GitHub Releases check failed: {e}"))
+                .and_then(|body| parse_github_release(&String::from_utf8_lossy(&body)));
 
                 ctrl.on_ui(move |c| {
                     let Some(ui) = c.try_ui() else { return };
@@ -783,19 +766,13 @@ impl AppController {
                 std::thread::Builder::new()
                     .name("sharex-update-download".into())
                     .spawn(move || {
-                        let out = std::process::Command::new("curl")
-                            .args(["-fsSL", "-m", "120", "-H", "User-Agent: ShareX-Lite-Updater", &url])
-                            .output();
-                        let staged = match out {
-                            Ok(res) if res.status.success() => {
-                                ctrl.slot_store().stage_payload(&ver, &res.stdout)
-                            }
-                            Ok(res) => Err(format!(
-                                "download failed (exit {})",
-                                res.status.code().unwrap_or(-1)
-                            )),
-                            Err(e) => Err(format!("could not run curl: {e}")),
-                        };
+                        let staged = updater_http_get(
+                            &url,
+                            "application/octet-stream",
+                            std::time::Duration::from_secs(120),
+                        )
+                        .map_err(|e| format!("download failed: {e}"))
+                        .and_then(|payload| ctrl.slot_store().stage_payload(&ver, &payload));
                         ctrl.on_ui(move |c| {
                             let Some(ui) = c.try_ui() else { return };
                             match staged {
@@ -887,4 +864,30 @@ impl AppController {
             _ => {}
         }
     }
+}
+
+/// An HTTP GET for the updater, in process. It used to run `curl`, a console program, which flashed a console window
+/// on Windows and is missing from Windows 10 before 1803.
+fn updater_http_get(url: &str, accept: &str, timeout: std::time::Duration) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    // Release assets are a few tens of MB; the cap only stops a runaway response.
+    const MAX_BYTES: u64 = 512 * 1024 * 1024;
+    let response = ureq::AgentBuilder::new()
+        .timeout(timeout)
+        .build()
+        .get(url)
+        .set("User-Agent", "ShareX-Lite-Updater")
+        .set("Accept", accept)
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("HTTP {code}"),
+            ureq::Error::Transport(t) => t.to_string(),
+        })?;
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(MAX_BYTES)
+        .read_to_end(&mut body)
+        .map_err(|e| e.to_string())?;
+    Ok(body)
 }

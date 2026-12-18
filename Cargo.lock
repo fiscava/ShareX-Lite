@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "sharex"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "env_logger",
  "log",
@@ -4074,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-annotate"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "image",
  "serde",
@@ -4085,7 +4085,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-capture"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "block2",
@@ -4110,7 +4110,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4135,7 +4135,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-history"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4146,14 +4146,14 @@ dependencies = [
 
 [[package]]
 name = "sharex-icons"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "resvg 0.45.1",
 ]
 
 [[package]]
 name = "sharex-imaging"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "image",
@@ -4166,7 +4166,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-ipc"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "log",
  "serde_json",
@@ -4175,14 +4175,14 @@ dependencies = [
 
 [[package]]
 name = "sharex-l10n"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde-saphyr",
 ]
 
 [[package]]
 name = "sharex-nsh"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4214,7 +4214,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-record"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -4251,7 +4251,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-render"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "cosmic-text",
  "image",
@@ -4265,7 +4265,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-session"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -4273,11 +4273,11 @@ dependencies = [
 
 [[package]]
 name = "sharex-theme"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "sharex-trigger"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "sharex-core",
  "sharex-ipc",
@@ -4285,7 +4285,7 @@ dependencies = [
 
 [[package]]
 name = "sharex-uploaders"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

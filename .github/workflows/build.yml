@@ -674,7 +674,9 @@ jobs:
       needs.prepare.result == 'success' &&
       (needs.windows.result == 'success' || needs.windows.result == 'skipped') &&
       (needs.windows-package.result == 'success' || needs.windows-package.result == 'skipped') &&
-      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
+      # A macOS job that GitHub never gave a runner ends as cancelled. That outage must not hold back the Windows
+      # and Linux packages: the release is a draft, and the summary below says macOS is missing.
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped' || needs.macos.result == 'cancelled') &&
       (needs.linux.result == 'success' || needs.linux.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
@@ -704,6 +706,12 @@ jobs:
           path: Output
           pattern: RPM-GPG-KEY-*
           merge-multiple: true
+
+      - name: Warn when macOS packages are missing
+        if: needs.macos.result == 'cancelled'
+        run: |
+          echo "::warning::The macOS job got no runner (GitHub macOS capacity). This release has no macOS packages: run the Release workflow again with platforms=macos on this tag to add them."
+          echo "**Warning:** no macOS packages in this run (the macOS job was cancelled). Re-run with platforms=macos." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create release body and SHA256 table
         env:

@@ -38,15 +38,20 @@ AppVerName={#MyAppName} {#MyAppVersion}
 AppVersion={#MyAppVersion}
 ArchitecturesAllowed={#MyArchitecturesAllowed}
 ArchitecturesInstallIn64BitMode={#MyArchitecturesAllowed}
-DefaultDirName={commonpf}\{#MyAppName}
+DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 LicenseFile={#MyAppRootDirectory}\LICENSE.txt
 MinVersion=10.0.14393
 OutputBaseFilename={#MyAppName}-{#MyAppVersion}-setup-{#Platform}
 OutputDir={#MyAppOutputDirectory}
-PrivilegesRequired=none
+; Installs for the current user by default; the mode dialog (or /ALLUSERS) installs for all users with elevation.
+; {autopf} and the other "auto" constants then follow that mode: Program Files for all users, the per-user
+; Programs folder otherwise.
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
 SolidCompression=yes
+UsedUserAreasWarning=no
 UninstallDisplayIcon={app}\{#MyAppFileName}
 UninstallDisplayName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
@@ -78,7 +83,7 @@ Source: "{#MyAppReleaseDirectory}\Licenses\*.txt"; DestDir: {app}\Licenses; Flag
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppFileName}"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"; WorkingDir: "{app}"
-Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppFileName}"; WorkingDir: "{app}"; Tasks: CreateDesktopIcon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppFileName}"; WorkingDir: "{app}"; Tasks: CreateDesktopIcon
 Name: "{usersendto}\{#MyAppName}"; Filename: "{app}\{#MyAppFileName}"; WorkingDir: "{app}"; Tasks: CreateSendToIcon
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppFileName}"; WorkingDir: "{app}"; Parameters: "-silent"; Tasks: CreateStartupIcon
 
@@ -103,14 +108,6 @@ Root: "HKCU"; Subkey: "Software\Classes\SystemFileAssociations\image\shell\Share
 Root: "HKCU"; Subkey: "Control Panel\Keyboard"; ValueType: dword; ValueName: "PrintScreenKeyForSnippingEnabled"; ValueData: "0"; Flags: uninsdeletevalue; Tasks: DisablePrintScreenKeyForSnippingTool
 
 [Code]
-procedure InitializeWizard;
-begin
-  if not IsAdmin then
-  begin
-    WizardForm.DirEdit.Text := ExpandConstant('{userpf}\{#MyAppName}');
-  end;
-end;
-
 function InitializeUninstall(): Boolean;
 var
   ErrorCode: Integer;
@@ -156,5 +153,5 @@ end;
 
 function DesktopIconExists(): Boolean;
 begin
-  Result := FileExists(ExpandConstant('{userdesktop}\{#MyAppName}.lnk'));
+  Result := FileExists(ExpandConstant('{autodesktop}\{#MyAppName}.lnk'));
 end;

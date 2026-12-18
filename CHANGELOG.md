@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Highlights
+- **Windows installer picks the right folder:** Setup now asks whether to install for everyone or just you, and installs to `Program Files` (all users, with an admin prompt) or your own `Programs` folder (no admin needed) to match. Silent installs can choose with `/ALLUSERS` or `/CURRENTUSER`.
+
 ## [ShareX-Lite 0.2.2](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.2) - 2026-12-18
 
 ### Highlights

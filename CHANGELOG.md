@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## [ShareX-Lite 0.2.2](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.2) - 2026-12-18
+
 ### Highlights
+- **Digitally signed Windows builds:** The Windows setup installers, portable executables and FFmpeg are now signed with a trusted code signing certificate, so Windows shows a verified publisher instead of an unknown one.
 - **A/B slot self-updater & GPU Restart UI effect:** Added atomic A/B slot staging (`slots.json` + rollback skiplist) with GitHub Releases update checking in the About window (`Updates (A/B Slots)`), a header `Update` / `Restart` pill in the Unified Main Window, and a signature WGSL GPU **Optical Aperture & Prism Shutter Pulse** overlay that radiates across the main window on restart.
 
 ## [ShareX-Lite 0.2.1](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.1) - 2026-12-17

@@ -682,12 +682,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The script that writes the manifest of the release is in the repository. The checkout comes first because it
-      # cleans the workspace, and the artifacts are downloaded after it. The action is pinned to a commit, like the
-      # one of the signing workflow: a tag that moves under a job that holds a token is a way into the release.
+      # Start from a clean workspace before downloading release artifacts.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Clean output directory
         run: rm -rf Output RELEASE_BODY.md

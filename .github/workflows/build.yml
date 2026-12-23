@@ -668,14 +668,15 @@ jobs:
   release:
     name: Release
     needs: [prepare, windows, windows-package, macos, linux]
+    # A macOS job that GitHub never gave a runner ends as cancelled. That outage must not hold back the Windows
+    # and Linux packages: the release is a draft, and the summary below says macOS is missing.
+    # Keep comments out of the condition: inside `>-` they are part of the expression, and GitHub rejects the file.
     if: >-
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
       (needs.windows.result == 'success' || needs.windows.result == 'skipped') &&
       (needs.windows-package.result == 'success' || needs.windows-package.result == 'skipped') &&
-      # A macOS job that GitHub never gave a runner ends as cancelled. That outage must not hold back the Windows
-      # and Linux packages: the release is a draft, and the summary below says macOS is missing.
       (needs.macos.result == 'success' || needs.macos.result == 'skipped' || needs.macos.result == 'cancelled') &&
       (needs.linux.result == 'success' || needs.linux.result == 'skipped')
     runs-on: ubuntu-24.04

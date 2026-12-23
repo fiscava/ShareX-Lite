@@ -61,7 +61,8 @@ cargo test --workspace
 ```
 
 Without `-portable` or `-sandbox`, ShareX-Lite uses `Documents/ShareX`. `-portable` keeps everything in a `ShareX`
-folder next to the executable, which is the safe choice while developing; `-sandbox` saves nothing.
+folder next to the executable (`ShareX-Data` on macOS when `sharex` runs outside `ShareX-Lite.app`), which is the safe
+choice while developing; `-sandbox` saves nothing.
 
 ## Command line
 

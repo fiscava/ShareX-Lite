@@ -464,6 +464,17 @@ fn portable_base_folder() -> PathBuf {
     crate::sys::portable_base_folder(&folder)
 }
 
+/// The personal folder of portable mode: `ShareX` in `base`, or `ShareX-Data` when a file has that name. On a disk
+/// that ignores case (the macOS default) the bare `sharex` executable is that file, so the folder cannot be made.
+fn portable_personal_folder(base: &Path) -> PathBuf {
+    let folder = absolute_path_from(base, "ShareX");
+    if folder.is_file() {
+        absolute_path_from(base, "ShareX-Data")
+    } else {
+        folder
+    }
+}
+
 /// `FileHelpers.GetAbsolutePath`: expands variables and resolves relative paths against the executable's folder.
 pub fn absolute_path(path: &str) -> PathBuf {
     absolute_path_from(&application_folder(), path)
@@ -611,7 +622,7 @@ fn personal_folder_preview_in(
     let path = sanitize_personal_path(text);
     if path.is_empty() {
         if portable {
-            application_folder.join("ShareX")
+            portable_personal_folder(application_folder)
         } else {
             default_personal_folder.to_path_buf()
         }
@@ -829,7 +840,7 @@ fn detect_in(args: &[String], env: &DetectEnv) -> PersonalPathStartup {
         };
     }
     let mut errors = Vec::new();
-    let portable_folder = absolute_path_from(&env.application_folder, "ShareX");
+    let portable_folder = portable_personal_folder(&env.application_folder);
     let portable_file = absolute_path_from(&env.application_folder, "Portable");
     let (personal_folder, portable, detection_method) = if has(&["portable", "p"]) {
         (portable_folder, true, Some("Portable CLI flag".to_string()))
@@ -1954,6 +1965,24 @@ mod tests {
         assert!(!layout.documents.exists());
         // No migration either.
         assert!(layout.previous_config().is_file());
+    }
+
+    /// The bare `sharex` executable on a disk that ignores case: `ShareX` next to it is the executable itself.
+    #[test]
+    fn portable_mode_uses_another_folder_when_a_file_has_its_name() {
+        let layout = Layout::new("detect-portable-clash");
+        let data = layout.app.join("ShareX-Data");
+        std::fs::write(layout.app.join("ShareX"), "").unwrap();
+        let startup = layout.detect(&["-portable"], &unread_policy);
+        assert!(startup.errors.is_empty(), "{:?}", startup.errors);
+        assert!(startup.paths.portable);
+        assert_eq!(startup.paths.personal_folder, data);
+        assert!(data.is_dir());
+        assert!(!layout.documents.exists());
+        assert_eq!(
+            personal_folder_preview_in(&layout.app, &layout.documents, "", true),
+            data
+        );
     }
 
     #[test]

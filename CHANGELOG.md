@@ -5,6 +5,7 @@
 ### Highlights
 - **Windows installer picks the right folder:** Setup now asks whether to install for everyone or just you, and installs to `Program Files` (all users, with an admin prompt) or your own `Programs` folder (no admin needed) to match. Silent installs can choose with `/ALLUSERS` or `/CURRENTUSER`.
 - **No console window when checking for updates:** On Windows, checking for and downloading updates no longer flashes a command prompt window, and works on Windows 10 versions that do not include `curl`.
+- **Portable mode works for the bare macOS program:** Running `sharex -portable` outside `ShareX-Lite.app` now keeps its data next to the program, in a `ShareX-Data` folder, instead of showing an error and using `Documents/ShareX`.
 
 ## [ShareX-Lite 0.2.2](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.2.2) - 2026-12-18
 

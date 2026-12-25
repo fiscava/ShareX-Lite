@@ -21,5 +21,5 @@ ShareX-Lite follows the [grow-together](https://github.com/BriarForge/skills/tre
 
 - A limitation, bug or slow path whose cause is inside NSH is fixed in the fork, [ShareX/nsh](https://github.com/ShareX/nsh) branch `sharex-lite`, not worked around in `crates/sharex-nsh`. One fix per commit with tests, `FORK PATCH: #<issue>` comments in upstream files, and a row in the fork's `PATCHES.md`.
 - Move the `[patch.crates-io]` pin in the root `Cargo.toml` to the new full commit hash in the same round. Never pin a branch name.
-- Build and run the result on Linux, Windows (`ssh sharex-nb1`) and macOS (`ssh meepbook`), and say which you did not.
+- Build and run the result on Linux, Windows (`ssh sharex-nb1`) and macOS (LSM `lsm-default` VM via `lsm shell` / `lsm`), and say which you did not.
 - A fix for a genuine NSH limitation that others can use goes upstream once it is fully tested: a PR to `longbridge/nsh` from a `ShareX/nsh` branch cut from upstream main, with a test that fails without the fix. ShareX org rules apply to those commits and PRs: McoreD only, no `Co-Authored-By` or AI mentions.

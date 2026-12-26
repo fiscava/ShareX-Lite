@@ -11,7 +11,6 @@ use nsh_base::theme;
 use nsh_core::{
     desktop::WindowKind,
     element::desktop,
-    file_dialog::OpenDialog,
     platform::Appearance,
     prelude::*,
 };
@@ -286,11 +285,9 @@ fn general_tab(ctrl: AppController) -> impl IntoElement {
                         )
                         .child(ui::secondary_btn("Browse", move || {
                             let ctrl = ctrl_pick.clone();
-                            let answer = pick_paths(OpenDialog::folders().title("Select Screenshots Folder"));
+                            let answer = file_dialog().title("Select Screenshots Folder").open_folder();
                             spawn(async move {
-                                if let Ok(Some(paths)) = answer.await
-                                    && let Some(folder) = paths.into_iter().next()
-                                {
+                                if let Ok(Some(folder)) = answer.await {
                                     update_config(&ctrl, true, |g| {
                                         g.config.use_custom_screenshots_path = true;
                                         g.config.custom_screenshots_path = folder.to_string_lossy().into_owned();

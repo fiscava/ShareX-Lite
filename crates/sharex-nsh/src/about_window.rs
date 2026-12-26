@@ -533,7 +533,7 @@ mod tests {
     fn build_time_dependency_versions_are_populated() {
         assert!(!NSH_VERSION.is_empty() && NSH_VERSION != "unknown", "NSH_VERSION={NSH_VERSION}");
         assert!(!NSH_REV.is_empty() && NSH_REV != "unknown", "NSH_REV={NSH_REV}");
-        assert!(NSH_VERSION.starts_with("0.10.0"), "expected NSH 0.10.0, got {NSH_VERSION}");
+        assert!(NSH_VERSION.starts_with("0.11.1"), "expected NSH 0.11.1, got {NSH_VERSION}");
         assert!(!DEP_IMAGE.is_empty() && DEP_IMAGE != "unknown");
         assert!(!DEP_XCAP.is_empty() && DEP_XCAP != "unknown");
         assert!(!DEP_RUSQLITE.is_empty() && DEP_RUSQLITE != "unknown");

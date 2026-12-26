@@ -28,12 +28,12 @@ sharex-record = { path = "crates/sharex-record" }
 # Native Shell (NSH), the UI layer SXLIP003 moves to. Pure Rust, no JavaScript VM: the heavy features
 # (js, webview, editor, rich-editor, term, math, highlight, plot, updater, websocket, crypto, sound) are
 # off. The crates are pinned to the ShareX/nsh fork below.
-nsh-core = { version = "0.10.0", default-features = false }
-nsh-base = { version = "0.10.0", default-features = false }
+nsh-core = { version = "0.11.1", default-features = false }
+nsh-base = { version = "0.11.1", default-features = false }
 # `layer-shell`: the fork puts full-screen aboveDock windows on the Wayland overlay layer (needs gtk4-layer-shell to link).
-nsh-platform-linux = { version = "0.10.0", default-features = false, features = ["svg", "webp", "layer-shell", "shader"] }
-nsh-platform-macos = { version = "0.10.0", default-features = false, features = ["svg", "shader"] }
-nsh-platform-windows = { version = "0.10.0", default-features = false, features = ["svg", "webp", "shader"] }
+nsh-platform-linux = { version = "0.11.1", default-features = false, features = ["svg", "webp", "layer-shell", "shader"] }
+nsh-platform-macos = { version = "0.11.1", default-features = false, features = ["svg", "shader"] }
+nsh-platform-windows = { version = "0.11.1", default-features = false, features = ["svg", "webp", "shader"] }
 
 # Imaging.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico", "tiff"] }
@@ -60,14 +60,14 @@ chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 
 [patch.crates-io]
-# Native Shell 0.10.0, pinned to the ShareX/nsh fork (branch sharex-lite, base upstream v0.10.0, built as 0.10.0+kovaforge.1).
+# Native Shell 0.11.1, pinned to the ShareX/nsh fork (branch fork/v0.11.1-r2, base upstream v0.11.1, built as 0.11.1+sharex.1).
 # The pin is a commit hash, never a branch name. The fork's PATCHES.md is the ledger of what we changed
 # and why; a patch that upstream takes lets us drop the entry and go back to crates.io.
-nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
-nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf" }
+nsh-core = { git = "https://github.com/ShareX/nsh.git", rev = "c31a06bf67f05a758cd000e11f09bdb540caaf9b" }
+nsh-base = { git = "https://github.com/ShareX/nsh.git", rev = "c31a06bf67f05a758cd000e11f09bdb540caaf9b" }
+nsh-platform-linux = { git = "https://github.com/ShareX/nsh.git", rev = "c31a06bf67f05a758cd000e11f09bdb540caaf9b" }
+nsh-platform-macos = { git = "https://github.com/ShareX/nsh.git", rev = "c31a06bf67f05a758cd000e11f09bdb540caaf9b" }
+nsh-platform-windows = { git = "https://github.com/ShareX/nsh.git", rev = "c31a06bf67f05a758cd000e11f09bdb540caaf9b" }
 
 [profile.dev]
 # Keep workspace crates at opt-level 0 for fast incremental UI rebuilds; hot imaging/rendering workspace crates and

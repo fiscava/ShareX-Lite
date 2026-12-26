@@ -4,10 +4,7 @@ use crate::state::{AppController, ToastItem};
 use crate::toast::show_toast;
 use image::RgbaImage;
 use nsh_base::alert_dialog;
-use nsh_core::{
-    file_dialog::{FileFilter, OpenDialog},
-    prelude::*,
-};
+use nsh_core::{file_dialog::FileFilter, prelude::*};
 use sharex_core::enums::{AfterCaptureTasks, AfterUploadTasks, HotkeyType, ImageFormat};
 use sharex_core::files::file_name;
 use sharex_core::settings::TaskSettings;
@@ -85,15 +82,14 @@ pub fn run_job(job: HotkeyType, ctrl: &AppController) {
 pub fn upload_file_picker(ctrl: &AppController) {
     let ctrl = ctrl.clone();
     let start_dir = ctrl.core.lock().unwrap().screenshots_parent_folder();
-    let mut dlg = OpenDialog::files()
-        .multiple(true)
+    let mut dlg = file_dialog()
         .filter(FileFilter::new("Images & Videos", ["png", "jpg", "jpeg", "gif", "webp", "bmp", "mp4", "webm"]));
     if start_dir.is_dir() {
         dlg = dlg.directory(start_dir);
     }
-    let answer = pick_paths(dlg);
+    let answer = dlg.open_files();
     spawn(async move {
-        if let Ok(Some(paths)) = answer.await {
+        if let Ok(paths) = answer.await {
             for path in paths {
                 upload_local_file(path, None, &ctrl);
             }

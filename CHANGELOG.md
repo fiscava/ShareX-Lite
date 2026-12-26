@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Highlights
+- **Native Shell (NSH) `v0.11.1`:** Upgraded from `0.10.0+kovaforge.1` to `0.11.1+sharex.1` (`ShareX/nsh` branch `fork/v0.11.1-r2`), picking up upstream crash, memory, SVG, Wayland focus, and transparent-window fixes and dropping local fork Patch #8 (now fixed upstream).
 - **Windows installer picks the right folder:** Setup now asks whether to install for everyone or just you, and installs to `Program Files` (all users, with an admin prompt) or your own `Programs` folder (no admin needed) to match. Silent installs can choose with `/ALLUSERS` or `/CURRENTUSER`.
 - **No console window when checking for updates:** On Windows, checking for and downloading updates no longer flashes a command prompt window, and works on Windows 10 versions that do not include `curl`.
 - **Portable mode works for the bare macOS program:** Running `sharex -portable` outside `ShareX-Lite.app` now keeps its data next to the program, in a `ShareX-Data` folder, instead of showing an error and using `Documents/ShareX`.

@@ -5,7 +5,7 @@ use std::path::Path;
 
 /// The fork and the commit the product pins.
 const FORK: &str = "github.com/ShareX/nsh.git";
-const PIN: &str = "6e78abefcefa3adfe29d417dfbbf0ae1ab18e4bf";
+const PIN: &str = "c31a06bf67f05a758cd000e11f09bdb540caaf9b";
 
 /// The Native Shell crates that must come from the fork.
 const FORKED: [&str; 5] = [

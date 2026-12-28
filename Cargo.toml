@@ -84,6 +84,11 @@ debug = false
 [profile.dev.package.sharex-imaging]
 opt-level = 2
 
+# Region capture grabs and converts a full-screen frame on every hotkey press: at opt-level 0 that took ~310 ms on a
+# 4K screen, at opt-level 2 ~60 ms, which is the difference between an instant overlay and a visible lag.
+[profile.dev.package.sharex-capture]
+opt-level = 2
+
 [profile.dev.package.sharex-render]
 opt-level = 2
 
@@ -106,6 +111,9 @@ debug = false
 opt-level = 0
 
 [profile.ci.package.sharex-imaging]
+opt-level = 0
+
+[profile.ci.package.sharex-capture]
 opt-level = 0
 
 [profile.ci.package.sharex-render]

@@ -340,11 +340,21 @@ pub fn search_program_path(file_name: &str) -> Option<String> {
     found
 }
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Builds a [`std::process::Command`] that starts a console program on Windows without creating
+/// or flashing a console window (`CREATE_NO_WINDOW`).
+pub fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(program);
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
 /// [`super::run_program`] on Windows: the command line is `"program" arguments`, as .NET builds it, and a hidden
 /// window is `CREATE_NO_WINDOW`.
 pub fn run_program(program: &std::path::Path, arguments: &str, hidden: bool) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut command = std::process::Command::new(program);
     if !arguments.is_empty() {
         command.raw_arg(arguments);

@@ -275,6 +275,20 @@ pub fn system_time_zones() -> Option<Vec<SystemTimeZone>> {
     }
 }
 
+/// Builds a [`std::process::Command`] that suppresses the console window on Windows
+/// (`CREATE_NO_WINDOW`), preventing background tools such as `powershell` or `reg` from
+/// flashing a console window in the foreground.
+pub fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        windows::hidden_command(program)
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new(program)
+    }
+}
+
 /// `Process.Start` with `UseShellExecute = false` and `CreateNoWindow = hidden`, then `WaitForExit`: runs `program`
 /// with the `arguments` command line and waits for it to end. Windows gets the arguments as they are; elsewhere
 /// they are split as .NET splits them ([`crate::external_program::split_arguments`]).
@@ -548,5 +562,11 @@ mod tests {
         assert_eq!(is_file_not_found(&not_found), cfg!(windows));
         assert!(!is_file_not_found(&std::io::Error::from_raw_os_error(3)));
         assert!(!is_file_not_found(&std::io::Error::other("x")));
+    }
+
+    #[test]
+    fn hidden_command_sets_requested_program() {
+        let cmd = hidden_command("reg");
+        assert_eq!(cmd.get_program(), "reg");
     }
 }

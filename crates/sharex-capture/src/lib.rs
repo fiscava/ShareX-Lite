@@ -234,7 +234,7 @@ fn should_adopt_captured_size(os: &str, bounds: (u32, u32), captured: (u32, u32)
 /// is `logical * scale` rounded and each adopted width the captured one, so at a fractional scale a neighbour can
 /// start a pixel or two inside or past the edge before it, which leaves a gap or an overlap in the composed screen.
 /// Only an offset that small is closed; monitors that don't touch are left where they are.
-fn close_monitor_gaps(infos: &mut [MonitorInfo]) {
+pub(crate) fn close_monitor_gaps(infos: &mut [MonitorInfo]) {
     const SLACK: i32 = 2;
     let touches = |a: f32, b: f32| (a - b).abs() < 0.5;
     let overlaps = |a0: f32, a1: f32, b0: f32, b1: f32| a0 < b1 && b0 < a1;
@@ -432,12 +432,13 @@ fn xcap_window_rect((x, y, width, height): (i32, i32, u32, u32), scale: f32) -> 
 fn xcap_windows() -> Vec<WindowInfo> {
     let max_scale = xcap_window_scale();
     let Ok(list) = xcap::Window::all() else { return Vec::new() };
-    let own_pid = std::process::id();
     // macOS lists the menu bar, the Dock, Notification Centre and the pointer's window too: only app windows count.
+    // ShareX's own windows are included here too (matching Windows `window_list` and Hyprland): the Region Capture
+    // overlay is not open yet when the list is captured.
     let app_windows = sys::app_window_ids();
     let mut windows: Vec<WindowInfo> = list.into_iter()
         .filter_map(|w| {
-            if w.is_minimized().unwrap_or(true) || w.pid().ok() == Some(own_pid) {
+            if w.is_minimized().unwrap_or(true) {
                 return None;
             }
             if app_windows.as_ref().is_some_and(|ids| w.id().is_ok_and(|id| !ids.contains(&id))) {
@@ -880,6 +881,19 @@ pub fn visible_windows() -> Vec<WindowInfo> {
     }
 }
 
+/// The ids and titles behind [`visible_windows`] where they can be asked cheaply (KDE Plasma on Wayland), so a menu
+/// built ahead of time can tell when it is stale. `None` elsewhere.
+pub fn window_list_summary() -> Option<Vec<(u64, String)>> {
+    #[cfg(target_os = "linux")]
+    {
+        sys::compositor_window_summary()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 /// A window's frame bounds and client area by its native handle ([`WindowInfo::handle`]), `None` when it is gone.
 pub fn window_by_handle(handle: u64) -> Option<(WindowInfo, PixelRect)> {
     #[cfg(target_os = "windows")]
@@ -954,8 +968,8 @@ pub fn restore_and_activate_window(handle: u64) -> (bool, bool) {
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        // Hyprland: focus it, which also shows its workspace. Elsewhere there is nothing to do.
-        (false, sys::compositor_activate(handle).unwrap_or(true))
+        // Hyprland and KDE: focus it, which also shows its workspace. Elsewhere there is nothing to do.
+        sys::compositor_activate(handle).unwrap_or((false, true))
     }
 }
 
@@ -996,6 +1010,11 @@ pub fn toggle_foreground_topmost() -> bool {
 /// on Wayland, which has no global pointer (a layer-shell overlay learns it as the pointer enters).
 pub fn cursor_position() -> Option<(i32, i32)> {
     sys::cursor_position()
+}
+
+/// [`cursor_position`] and the mouse buttons that are down (1 left, 2 right, 4 middle), from one look.
+pub fn pointer_state() -> Option<((i32, i32), u8)> {
+    sys::pointer_state()
 }
 
 /// Moves the pointer to a desktop pixel, where the platform allows it (Region Capture's arrow keys).

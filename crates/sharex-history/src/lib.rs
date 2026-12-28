@@ -306,9 +306,10 @@ fn parse_date(text: &str) -> Option<DateTime<FixedOffset>> {
     if let Ok(d) = DateTime::parse_from_rfc3339(text) {
         return Some(d);
     }
-    // Without an offset (`DateTimeKind.Unspecified`) the time is local.
+    // Without an offset (`DateTimeKind.Unspecified`) the time is local. A time in the hour a clock change repeats is
+    // the first of the two rather than no date at all.
     let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
-    naive.and_local_timezone(Local).single().map(|d| d.fixed_offset())
+    naive.and_local_timezone(Local).earliest().map(|d| d.fixed_offset())
 }
 
 pub fn now() -> DateTime<FixedOffset> {
@@ -328,7 +329,10 @@ impl History {
         let connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_millis(5000))?;
         connection.execute_batch(
-            "CREATE TABLE IF NOT EXISTS History (
+            "PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
+CREATE TABLE IF NOT EXISTS History (
     Id INTEGER PRIMARY KEY AUTOINCREMENT,
     FileName TEXT,
     FilePath TEXT,
@@ -340,7 +344,8 @@ impl History {
     DeletionURL TEXT,
     ShortenedURL TEXT,
     Tags TEXT
-);",
+);
+CREATE INDEX IF NOT EXISTS idx_history_datetime_id ON History (DateTime DESC, Id DESC);",
         )?;
         Ok(Self { connection })
     }
@@ -415,16 +420,20 @@ impl History {
     /// Adds items and sets their ids.
     pub fn append(&mut self, items: &mut [HistoryItem]) -> Result<()> {
         let tx = self.connection.transaction()?;
-        for item in items.iter_mut() {
+        let mut ids = Vec::with_capacity(items.len());
+        for item in items.iter() {
             let v = Self::values(item);
             tx.execute(
                 "INSERT INTO History (FileName, FilePath, DateTime, Type, Host, URL, ThumbnailURL, DeletionURL, ShortenedURL, Tags)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);",
                 params![v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]],
             )?;
-            item.id = tx.last_insert_rowid();
+            ids.push(tx.last_insert_rowid());
         }
         tx.commit()?;
+        for (item, id) in items.iter_mut().zip(ids) {
+            item.id = id;
+        }
         Ok(())
     }
 
@@ -567,6 +576,20 @@ mod tests {
         let d = DateTime::parse_from_rfc3339("2026-11-19T01:43:12.1234567+02:00").unwrap();
         assert_eq!(format_date(&d), "2026-11-19T01:43:12.1234567+02:00");
         assert!(parse_date("2025-01-02T03:04:05.1230000").is_some());
+    }
+
+    /// A local time with no offset that falls in a repeated hour (an ambiguous one) still has a date.
+    #[test]
+    fn an_ambiguous_local_time_keeps_its_date() {
+        use chrono::TimeZone;
+        // A half hour inside this zone's fall-back hour of 2025, when it has one (a zone without clock changes has none).
+        let start = chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        let ambiguous = (0..365 * 24)
+            .map(|h| start + chrono::Duration::hours(h) + chrono::Duration::minutes(30))
+            .find(|t| matches!(Local.from_local_datetime(t), chrono::LocalResult::Ambiguous(..)));
+        if let Some(t) = ambiguous {
+            assert!(parse_date(&t.format("%Y-%m-%dT%H:%M:%S%.f").to_string()).is_some());
+        }
     }
 
     #[test]

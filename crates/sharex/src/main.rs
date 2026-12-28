@@ -280,6 +280,11 @@ fn guard_record(target: &str, level: log::Level, message: &str) -> Option<String
     Some(message.to_string())
 }
 
+/// The log filter without a `RUST_LOG`: information and up, but only warnings and errors from the Linux desktop crates,
+/// which log every D-Bus call and every capture step at info. `tracing` gives a span without fields the target
+/// `tracing::span` in place of its crate. `RUST_LOG=info` shows them all again.
+const DEFAULT_LOG_FILTER: &str = "info,zbus=warn,libwayshot_xcap=warn,tracing::span=warn";
+
 fn init_logger() {
     struct Logger(env_logger::Logger);
     impl log::Log for Logger {
@@ -309,7 +314,7 @@ fn init_logger() {
             self.0.flush();
         }
     }
-    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
+    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(DEFAULT_LOG_FILTER));
     let console = builder.build();
     log::set_max_level(console.filter());
     if let Err(e) = log::set_boxed_logger(Box::new(Logger(console))) {

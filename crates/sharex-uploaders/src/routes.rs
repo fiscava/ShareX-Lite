@@ -858,6 +858,12 @@ pub fn resolve_upload_route_for_task(
     } else {
         PremadeFileType::from_extension(&raw_ext)
     };
+    let premade_ref = FileTypeRef::Premade(matched_premade);
+    let fallback_compatible = |inst_id: &str| -> bool {
+        routes.instance_by_id(inst_id).is_none_or(|inst| {
+            instances::instance_compatible_with(inst, &premade_ref, &routes.custom_file_types).is_ok()
+        })
+    };
 
     // 2. Per-task / hotkey route overrides (custom type -> premade type -> OtherFiles; None = "Use default").
     if !task_overrides.is_empty() {
@@ -942,7 +948,9 @@ pub fn resolve_upload_route_for_task(
                 format!("Premade file type '{name}' matched .{raw_ext}."),
             );
         }
-        if let Some(inst_id) = find_route_inst(&FileTypeRef::Premade(PremadeFileType::OtherFiles)) {
+        if let Some(inst_id) = find_route_inst(&FileTypeRef::Premade(PremadeFileType::OtherFiles))
+            && fallback_compatible(inst_id)
+        {
             let name = PremadeFileType::OtherFiles.display_name().to_string();
             return resolve_instance_id(
                 routes,
@@ -1468,5 +1476,134 @@ mod tests {
         assert_eq!(mode, 0o600, "FileTypeRoutes.json must be owner-only");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod fallback_compatibility_tests {
+    use super::*;
+    use crate::instances::DestinationInstance;
+
+    fn s3_instance(id: &str, name: &str, accepts: Vec<PremadeFileType>) -> DestinationInstance {
+        DestinationInstance {
+            id: id.into(),
+            name: name.into(),
+            uploader: "AmazonS3".into(),
+            settings: serde_json::json!({}),
+            accepts,
+            secret_ref: None,
+        }
+    }
+
+    fn default_destinations() -> Destinations {
+        Destinations {
+            image: "FileUploader".into(),
+            image_file: "ImgFish".into(),
+            text: "FileUploader".into(),
+            text_file: "ImgFish".into(),
+            file: "ImgFish".into(),
+            url_shortener: String::new(),
+        }
+    }
+
+    #[test]
+    fn other_files_fallback_respects_instance_accepts_for_allowed_and_excluded_types() {
+        use PremadeFileType::{Images, OtherFiles};
+        let config = UploadersConfig::default();
+        let dests = default_destinations();
+
+        // Allowed: OtherFiles instance accepts Images and OtherFiles, excludes Text.
+        let mut table = FileTypeRouteTable {
+            instances: vec![s3_instance("s3-limited", "S3 Limited", vec![Images, OtherFiles])],
+            ..Default::default()
+        };
+        table.set_destination_route(FileTypeRef::Premade(OtherFiles), "s3-limited").unwrap();
+
+        // Allowed type (Images) falls back to the OtherFiles instance.
+        let img = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::Image, "shot.png");
+        match img {
+            RouteOutcome::Resolved(res) => {
+                assert_eq!(res.instance_id.as_deref(), Some("s3-limited"));
+                assert!(matches!(res.source, RouteSource::DestinationRoute { .. }));
+            }
+            other => panic!("expected OtherFiles fallback to resolve allowed image, got {other:?}"),
+        }
+
+        // OtherFiles itself still resolves to the OtherFiles instance.
+        let bin = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::File, "dump.bin");
+        match bin {
+            RouteOutcome::Resolved(res) => assert_eq!(res.instance_id.as_deref(), Some("s3-limited")),
+            other => panic!("expected OtherFiles route to resolve binary, got {other:?}"),
+        }
+
+        // Excluded type (Text) must NOT resolve to the incompatible OtherFiles instance.
+        let txt = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::Text, "note.txt");
+        match txt {
+            RouteOutcome::Resolved(res) => {
+                assert_eq!(res.instance_id, None);
+                assert_eq!(res.source, RouteSource::CategoryDefault(DataKind::Text));
+                assert_eq!(res.target, RouteTarget::BuiltIn(UploaderService::File("ImgFish")));
+            }
+            other => panic!("expected excluded text file to fall through to category default, got {other:?}"),
+        }
+
+        // Narrowing to OtherFiles-only excludes PNGs too.
+        table.set_instance_accepts("s3-limited", vec![OtherFiles]).unwrap();
+        let png = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::Image, "shot.png");
+        match png {
+            RouteOutcome::Resolved(res) => {
+                assert_eq!(res.instance_id, None);
+                assert_eq!(res.source, RouteSource::CategoryDefault(DataKind::Image));
+                assert_eq!(res.target, RouteTarget::BuiltIn(UploaderService::File("ImgFish")));
+            }
+            other => panic!("expected excluded PNG to fall through to category default, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn other_files_fallback_still_allows_explicit_images_route_when_other_files_excludes_images() {
+        use PremadeFileType::{Images, OtherFiles};
+        let config = UploadersConfig::default();
+        let dests = default_destinations();
+
+        let mut table = FileTypeRouteTable {
+            instances: vec![
+                s3_instance("s3-img", "S3 Images", vec![Images]),
+                s3_instance("s3-bin", "S3 Binaries", vec![OtherFiles]),
+            ],
+            ..Default::default()
+        };
+        table.set_destination_route(FileTypeRef::Premade(Images), "s3-img").unwrap();
+        table.set_destination_route(FileTypeRef::Premade(OtherFiles), "s3-bin").unwrap();
+
+        let png = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::Image, "shot.png");
+        match png {
+            RouteOutcome::Resolved(res) => {
+                assert_eq!(res.instance_id.as_deref(), Some("s3-img"));
+                assert!(matches!(res.source, RouteSource::DestinationRoute { .. }));
+            }
+            other => panic!("expected explicit Images route to resolve PNG, got {other:?}"),
+        }
+
+        let bin = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::File, "dump.bin");
+        match bin {
+            RouteOutcome::Resolved(res) => {
+                assert_eq!(res.instance_id.as_deref(), Some("s3-bin"));
+                assert!(matches!(res.source, RouteSource::DestinationRoute { .. }));
+            }
+            other => panic!("expected OtherFiles route to resolve binary, got {other:?}"),
+        }
+
+        // Removing the explicit Images route must NOT fall back to s3-bin because s3-bin excludes Images.
+        assert!(table.remove_destination_route(&FileTypeRef::Premade(Images)).unwrap());
+        let png_after = resolve_upload_route(&config, &dests, &table, &[], None, DataKind::Image, "shot.png");
+        match png_after {
+            RouteOutcome::Resolved(res) => {
+                assert_eq!(res.instance_id, None);
+                assert_eq!(res.source, RouteSource::CategoryDefault(DataKind::Image));
+                assert_eq!(res.target, RouteTarget::BuiltIn(UploaderService::File("ImgFish")));
+            }
+            other => panic!("expected PNG to skip incompatible OtherFiles fallback, got {other:?}"),
+        }
     }
 }

@@ -124,11 +124,22 @@ fn header_toolbar(ctrl: AppController) -> impl IntoElement {
                         .items_center()
                         .gap(px(7.0))
                         .pr_2()
-                        .child(ui::icon_svg_colored(
-                            sharex_icons::app::CAMERA,
-                            18.0,
-                            move || theme().primary,
-                        ))
+                        .child({
+                            if let Some(src) = crate::about_window::logo_src() {
+                                image(src)
+                                    .w(px(20.0))
+                                    .h(px(20.0))
+                                    .object_fit(ResizeMode::Contain)
+                                    .into_element()
+                            } else {
+                                ui::icon_svg_colored(
+                                    sharex_icons::app::CAMERA,
+                                    18.0,
+                                    move || theme().primary,
+                                )
+                                .into_element()
+                            }
+                        })
                         .child(
                             text("ShareX-Lite")
                                 .text_sm()

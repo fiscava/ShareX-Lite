@@ -214,7 +214,7 @@ fn tray_menu(ctrl: AppController) -> desktop::Tray {
 
     tray()
         .tooltip(APP_TITLE)
-        .icon(ui::icon_src(sharex_icons::app::CAMERA))
+        .icon(about_window::logo_src().unwrap_or_else(|| ui::icon_src(sharex_icons::app::CAMERA)))
         .menu([
             MenuItem::new("Open ShareX-Lite").on_select(move || c_open.open_main_window()),
             MenuItem::separator(),

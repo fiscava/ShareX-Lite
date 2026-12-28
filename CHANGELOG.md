@@ -1,5 +1,31 @@
 # Changelog
 
+## [ShareX-Lite 0.4.0](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.4.0) - 2026-12-29
+
+Includes all changes prepared for unpublished `0.3.0`, plus upstream improvements from ShareX and Apple Silicon macOS release packaging via private CI.
+
+### Added
+- **KDE Plasma Wayland window capture & activation:** List, snap to, and activate native Wayland windows on KDE Plasma via KWin D-Bus (`kwin_windows`), alongside improved Hyprland monitor-name fallback and pinned/floating window stacking order.
+- **Fast lossless PNG helper:** Added `encode_fast_png` and atomic `save_image_fast` in `sharex-imaging` using fast deflate without adaptive row filtering for lower-latency screenshot saving.
+- **Combined pointer state API:** Added `sharex_capture::pointer_state()` to read cursor coordinates and pressed mouse buttons in one platform call.
+- **Shared upload-policy helper:** Added `sharex_core::upload_policy::disabled_upload_message_for` and wired it into `sharex upload` so system-admin `DisableUpload` policy is enforced before user settings.
+
+### Changed
+- **Performance & memory:**
+  - Enabled SQLite WAL mode, `synchronous = NORMAL`, `temp_store = MEMORY`, and a `(DateTime DESC, Id DESC)` index on `History.db` (and only assign appended row IDs after commit succeeds).
+  - Bounded FFmpeg stderr retention to the last 8 lines in a ring buffer instead of growing unboundedly during long recordings.
+  - Optimized `TaskSettings::get_path` and added `TaskSettings::resolved_path` to serialize only the addressed section instead of the entire task (including large image-effect lists).
+  - Avoided per-frame `String` formatting allocations when hashing effect annotation cache keys in `sharex-render`.
+  - Optimized `sharex-capture` at `opt-level = 2` in local `dev` builds (keeping `opt-level = 0` in `ci`) for faster 4K region-capture frame grabs.
+- **Quieter logs:** Log repeated settings reads at `debug` level instead of `info`, and filter chatty `zbus`, `libwayshot_xcap`, and `tracing::span` info logs by default (`RUST_LOG=info` still shows them).
+- **Window snapping parity:** Include ShareX-Lite's own windows in `xcap_windows` and Hyprland window lists (matching Windows `visible_windows`), since the overlay is not yet open when the list is captured.
+
+### Fixed
+- **History filtering & DST timestamps:** Combine the favorites filter with search and other history filters instead of replacing them, and preserve ambiguous DST fall-back local timestamps using the earliest offset.
+- **Screen recording robustness:** Fix multi-monitor `ddagrab` output selection and local offsets on Windows, support aborting during FFmpeg segment concatenation, validate resume regions on `FfmpegRecorder`, and kill stalled `parec` processes on Linux audio stop.
+- **Upload routing & URL safety:** Enforce `accepts` compatibility on catch-all `OtherFiles` route fallbacks, trim all boundary slashes in `url::combine`, and avoid panicking on non-ASCII proxy Digest algorithm headers.
+- **Core reliability:** Wrap `NameParser` auto-increment numbers instead of overflowing, reject signed/overflowing numeric suffixes in `unique_file_path`, reset watch-folder stability counts on size changes or locks, and add `sharex_core::sys::hidden_command` (`CREATE_NO_WINDOW`) for Windows background tools.
+
 ## [ShareX-Lite 0.3.0](https://github.com/fiscava/ShareX-Lite/releases/tag/v0.3.0) - 2026-12-28
 
 ### Highlights

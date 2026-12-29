@@ -6,7 +6,7 @@ usage() {
 Usage: upload-macos-release-assets.sh --tag vX.Y.Z (--run-id ID | --artifact-dir DIR) [options]
 
 Trusted operator transfer script: downloads macOS ARM64 packages from a completed
-manual dispatch run in private `ShareX/ShareX-GPUI-macos-ci` (no tokens exposed to
+manual dispatch run in private `ShareX/macos-builder` (no tokens exposed to
 public workflows), verifies exact commit SHA + SHA256 checksums, uploads only the
 .dmg and .zip to the draft GitHub Release on `fiscava/ShareX-Lite`, and rebuilds
 the release's sorted `| File | SHA256 |` table across all assets.
@@ -14,7 +14,7 @@ the release's sorted `| File | SHA256 |` table across all assets.
 Options:
   --tag <vX.Y.Z>              Release tag on the public repo (required)
   --repo <owner/name>         Public repo (default: fiscava/ShareX-Lite)
-  --private-repo <owner/name> Private companion CI repo (default: ShareX/ShareX-GPUI-macos-ci)
+  --private-repo <owner/name> Private companion CI repo (default: ShareX/macos-builder)
   --run-id <id>               Completed workflow_dispatch run ID in the private repo
   --artifact-dir <dir>        Use an already-downloaded artifact directory (offline verification)
   --expected-sha <40-hex>     Required commit SHA when using --artifact-dir offline with --dry-run
@@ -26,7 +26,7 @@ USAGE
 
 TAG=""
 REPO="fiscava/ShareX-Lite"
-PRIVATE_REPO="ShareX/ShareX-GPUI-macos-ci"
+PRIVATE_REPO="ShareX/macos-builder"
 RUN_ID=""
 ARTIFACT_DIR=""
 EXPECTED_SHA=""

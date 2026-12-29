@@ -10,7 +10,7 @@ Use this skill only when explicitly asked to publish a ShareX-Lite release. Loca
 Release asset names, titles, and release-body format are documented in [references/artifact-naming.md](references/artifact-naming.md).
 
 > [!NOTE]
-> `.github/workflows/build.yml` (`name: Release`) builds and packages Windows, macOS, and Linux release assets on `v*` tags (matching `--workflow Release` by default). For manual dispatch testing without publishing a GitHub release, run `build.yml` with `dry_run=true`.
+> `.github/workflows/build.yml` (`name: Release`) builds and packages Windows and Linux release assets on `v*` tags (matching `--workflow Release` by default). macOS ARM64 packages are built in private `ShareX/macos-builder` (`sharex-lite-macos.yml`) and attached to the draft release with `scripts/upload-macos-release-assets.sh` before publishing. For manual dispatch testing without publishing a GitHub release, run `build.yml` with `dry_run=true`.
 
 ## Overview
 

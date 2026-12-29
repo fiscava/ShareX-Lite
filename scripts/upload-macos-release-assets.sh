@@ -5,7 +5,8 @@ usage() {
   cat <<'USAGE'
 Usage: upload-macos-release-assets.sh --tag vX.Y.Z (--run-id ID | --artifact-dir DIR) [options]
 
-Trusted operator transfer script: downloads macOS ARM64 packages from a completed
+Trusted operator transfer script: downloads macOS ARM64 packages from the draft
+staging release (`staging-sharex-lite-<version>-run-<id>`) created by a completed
 manual dispatch run in private `ShareX/macos-builder` (no tokens exposed to
 public workflows), verifies exact commit SHA + SHA256 checksums, uploads only the
 .dmg and .zip to the draft GitHub Release on `fiscava/ShareX-Lite`, and rebuilds
@@ -15,7 +16,7 @@ Options:
   --tag <vX.Y.Z>              Release tag on the public repo (required)
   --repo <owner/name>         Public repo (default: fiscava/ShareX-Lite)
   --private-repo <owner/name> Private companion CI repo (default: ShareX/macos-builder)
-  --run-id <id>               Completed workflow_dispatch run ID in the private repo
+  --run-id <id>               Completed workflow_dispatch run ID (downloads draft staging release)
   --artifact-dir <dir>        Use an already-downloaded artifact directory (offline verification)
   --expected-sha <40-hex>     Required commit SHA when using --artifact-dir offline with --dry-run
   --dry-run                   Validate everything without uploading or editing the release
@@ -178,9 +179,17 @@ if [[ -n "$RUN_ID" ]]; then
     exit 1
   fi
 
+  staging_tag="staging-sharex-lite-${VERSION}-run-${RUN_ID}"
+  staging_json="$(gh release view "$staging_tag" --repo "$PRIVATE_REPO" --json isDraft,assets)"
+  staging_is_draft="$(printf '%s' "$staging_json" | jq -r '.isDraft')"
+  if [[ "$staging_is_draft" != "true" ]]; then
+    echo "Error: staging release '$staging_tag' on '$PRIVATE_REPO' must be a draft (isDraft=$staging_is_draft)." >&2
+    exit 1
+  fi
+
   pkg_dir="$tmp_dir/artifact"
   mkdir -p "$pkg_dir"
-  gh run download "$RUN_ID" --repo "$PRIVATE_REPO" --name "$ARTIFACT_NAME" --dir "$pkg_dir"
+  gh release download "$staging_tag" --repo "$PRIVATE_REPO" --dir "$pkg_dir"
 else
   pkg_dir="$ARTIFACT_DIR"
   [[ -d "$pkg_dir" ]] || { echo "Error: --artifact-dir does not exist: $pkg_dir" >&2; exit 1; }

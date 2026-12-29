@@ -18,8 +18,10 @@
 
 | Artifact | Purpose |
 | --- | --- |
-| `ShareX-Lite-X.Y.Z-macos-arm64.dmg` | macOS Apple Silicon disk image |
-| `ShareX-Lite-X.Y.Z-macos-arm64.zip` | macOS Apple Silicon `.app` archive |
+| `ShareX-Lite-X.Y.Z-macos-arm64.dmg` | macOS Apple Silicon disk image (ad-hoc signed by default) |
+| `ShareX-Lite-X.Y.Z-macos-arm64.zip` | macOS Apple Silicon `.app` archive (ad-hoc signed by default) |
+
+macOS ARM64 packages are built and packaged on hosted `macos-latest` inside `.github/workflows/build.yml` (ad-hoc signed when `MACOS_CERTIFICATE` is unset; Developer ID signed and notarized when configured). When a hosted macOS runner acquisition outage interrupts a tag run, `run-release-sequence.sh --monitor` reruns failed jobs until macOS succeeds and the draft release is assembled with all platforms.
 
 ### Linux
 
@@ -48,6 +50,8 @@ A packaged ShareX-Lite release folder ships:
 
 ```markdown
 **Changelog:** https://github.com/fiscava/ShareX-Lite/blob/vX.Y.Z/CHANGELOG.md
+
+> **macOS note:** macOS builds are ad-hoc signed (not Apple Developer signed or notarized). On first launch, right-click the app and choose **Open** (or allow it in **System Settings > Privacy & Security**).
 
 | File | SHA256 |
 | --- | --- |

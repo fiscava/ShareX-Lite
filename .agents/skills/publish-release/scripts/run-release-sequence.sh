@@ -8,8 +8,8 @@ Usage: run-release-sequence.sh [sequence-options] [-- bump-script-options]
 Run the ShareX-Lite release flow in strict order:
   1) Git maintenance & clean-tree verification
   2) Changelog verification (`CHANGELOG.md`)
-  3) Build/test pre-check + version bump, commit, push, and tag (`vX.Y.Z`)
-  4) Optional: monitor tag-triggered release workflow (`--monitor`)
+  3) Lock exact 40-char target SHA + Actions artifact storage check + build/test pre-check + version bump, commit, push, and tag (`vX.Y.Z`)
+  4) Optional: monitor tag-triggered release workflow (`--monitor`, with hosted macOS outage retries and wedged sibling-job recovery)
   5) Verify ShareX-Lite release assets & standard release body
   6) Apply release channel policy (`--prerelease` / `--latest`)
   7) Publish external changelog repo if `--changelog-path` points outside this repo
@@ -21,9 +21,17 @@ Sequence options:
   --skip-changelog               Bypass Step 2 changelog verification and Step 7b push
   --changelog-path <path>        Path to changelog file (default: CHANGELOG.md)
   --no-changelog-push            Do not commit/push external changelog repo after release succeeds
+  --expected-sha <40-hex>        Require HEAD to match this exact 40-char commit SHA before pre-checks
+  --skip-storage-check           Bypass pre-tag Actions artifact storage check
+  --storage-org <org>            GitHub org whose private repos are checked for Actions storage (default: ShareX)
+  --storage-limit-mb <mb>        Max allowed private Actions artifact storage in MiB before aborting (default: 450)
   --skip-precheck                Skip cargo test / cargo check --release before bumping
   --monitor                      Poll the tag-triggered GitHub workflow until completion
   --monitor-interval <sec>       Poll interval in seconds (default: 120)
+  --macos-retry-backoff <sec>    Backoff in seconds before retrying a hosted macOS runner outage (default: 60)
+  --max-macos-retries <n>        Max hosted macOS runner outage retries; 0 means unlimited (default: 0)
+  --wedged-timeout-min <min>     Minutes a job may sit on startup/checkout while a same-runner sibling finished fast (default: 10)
+  --max-wedged-reruns <n>        Max automatic cancel+rerun attempts for wedged sibling jobs per run (default: 2)
   --release-wait <minutes>       Max minutes to wait for GitHub release creation (default: 30)
   --workflow <name>              GitHub workflow name or file for tag runs (default: Release)
   --assets <set>                 Required asset set: all, windows, windows-x64, linux, macos (default: all)
@@ -214,6 +222,184 @@ run_changelog_step() {
   echo "Step 2 verified: $CHANGELOG_PATH contains ShareX-Lite $target_version."
 }
 
+LOCKED_BASE_SHA=""
+LOCKED_REMOTE_SHA=""
+
+lock_target_commit_sha() {
+  local head_sha="" remote_sha=""
+
+  if ! passthrough_has_flag "--dry-run" && ! passthrough_has_flag "--no-push"; then
+    git fetch --tags --quiet "$PUSH_REMOTE"
+  fi
+
+  head_sha="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+  if [[ ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Error: could not resolve 40-char HEAD commit SHA (got: '$head_sha')." >&2
+    exit 1
+  fi
+
+  if [[ -n "$EXPECTED_SHA" && "$head_sha" != "$EXPECTED_SHA" ]]; then
+    echo "Error: HEAD ($head_sha) does not match --expected-sha ($EXPECTED_SHA)." >&2
+    exit 1
+  fi
+
+  remote_sha="$(git rev-parse --verify "refs/remotes/${PUSH_REMOTE}/${TARGET_BRANCH}" 2>/dev/null || true)"
+  if [[ -n "$remote_sha" ]]; then
+    if ! git merge-base --is-ancestor "$remote_sha" "$head_sha"; then
+      echo "Error: unexpected drift on ${PUSH_REMOTE}/${TARGET_BRANCH} (${remote_sha}) is not an ancestor of HEAD (${head_sha}). Pull and re-verify before tagging." >&2
+      exit 1
+    fi
+  fi
+
+  LOCKED_BASE_SHA="$head_sha"
+  LOCKED_REMOTE_SHA="$remote_sha"
+  echo "Locked target SHA : $LOCKED_BASE_SHA (remote ${PUSH_REMOTE}/${TARGET_BRANCH}: ${LOCKED_REMOTE_SHA:-none})"
+}
+
+verify_locked_commit_sha() {
+  local current_head="" live_remote_sha=""
+
+  current_head="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+  if [[ "$current_head" != "$LOCKED_BASE_SHA" ]]; then
+    echo "Error: unexpected HEAD drift during pre-checks (locked $LOCKED_BASE_SHA, now $current_head)." >&2
+    exit 1
+  fi
+
+  if passthrough_has_flag "--dry-run" || passthrough_has_flag "--no-push"; then
+    return 0
+  fi
+
+  if [[ -n "$LOCKED_REMOTE_SHA" ]]; then
+    live_remote_sha="$(git ls-remote "$PUSH_REMOTE" "refs/heads/${TARGET_BRANCH}" 2>/dev/null | awk 'NR==1 {print $1}')"
+    if [[ -n "$live_remote_sha" && "$live_remote_sha" != "$LOCKED_REMOTE_SHA" ]]; then
+      echo "Error: unexpected drift on remote ${PUSH_REMOTE}/${TARGET_BRANCH} during pre-checks (locked $LOCKED_REMOTE_SHA, now $live_remote_sha)." >&2
+      exit 1
+    fi
+  fi
+}
+
+run_storage_check_step() {
+  if [[ $SKIP_STORAGE_CHECK -eq 1 ]]; then
+    echo "Step 3 storage check skipped (--skip-storage-check)."
+    return 0
+  fi
+  if passthrough_has_flag "--dry-run"; then
+    echo "[dry-run] Would check Actions artifact storage on $GH_TARGET_REPO and private repos in $STORAGE_ORG (limit: ${STORAGE_LIMIT_MB} MiB)."
+    return 0
+  fi
+
+  require_cmd gh
+  echo "Step 3 storage check: checking Actions artifact storage on $GH_TARGET_REPO and private repos in $STORAGE_ORG..."
+  python3 - "$GH_TARGET_REPO" "$STORAGE_ORG" "$STORAGE_LIMIT_MB" <<'PY'
+import concurrent.futures
+import json
+import subprocess
+import sys
+
+target_repo = sys.argv[1]
+storage_org = sys.argv[2]
+limit_mb = int(sys.argv[3])
+warn_mb = int(limit_mb * 0.75)
+
+def gh_api_pages(endpoint):
+    proc = subprocess.run(
+        ["gh", "api", "--paginate", endpoint],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"gh api {endpoint} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    raw = proc.stdout
+    dec = json.JSONDecoder()
+    idx = 0
+    pages = []
+    while idx < len(raw):
+        while idx < len(raw) and raw[idx].isspace():
+            idx += 1
+        if idx >= len(raw):
+            break
+        obj, end = dec.raw_decode(raw, idx)
+        pages.append(obj)
+        idx = end
+    return pages
+
+def repo_active_artifacts(repo):
+    count = 0
+    total_bytes = 0
+    for page in gh_api_pages(f"repos/{repo}/actions/artifacts?per_page=100"):
+        for art in page.get("artifacts", []):
+            if not art.get("expired", False):
+                count += 1
+                total_bytes += int(art.get("size_in_bytes", 0))
+    return repo, count, total_bytes
+
+try:
+    repo_meta = gh_api_pages(f"repos/{target_repo}")[0]
+    target_is_private = bool(repo_meta.get("private", False))
+    _, target_count, target_bytes = repo_active_artifacts(target_repo)
+    target_mb = target_bytes / (1024 * 1024)
+    visibility = "private" if target_is_private else "public"
+    print(f"  Target repo {target_repo} ({visibility}): {target_count} active artifacts ({target_mb:.1f} MiB)")
+    if not target_is_private and target_mb >= 5120:
+        print(
+            f"  Warning: public repo {target_repo} holds {target_mb:.1f} MiB of active artifacts; check retention-days settings.",
+            file=sys.stderr,
+        )
+
+    private_repos = []
+    if storage_org:
+        for page in gh_api_pages(f"orgs/{storage_org}/repos?type=private&per_page=100"):
+            if isinstance(page, list):
+                for item in page:
+                    full_name = item.get("full_name")
+                    if full_name:
+                        private_repos.append(full_name)
+
+    results = {}
+    if private_repos:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            for repo, cnt, size_b in pool.map(repo_active_artifacts, private_repos):
+                results[repo] = (cnt, size_b)
+
+    private_total_bytes = sum(size_b for _, size_b in results.values())
+    if target_is_private and target_repo not in results:
+        private_total_bytes += target_bytes
+
+    for repo in sorted(results):
+        cnt, size_b = results[repo]
+        if cnt > 0:
+            print(f"  Private repo {repo}: {cnt} active artifacts ({size_b / (1024 * 1024):.1f} MiB)")
+
+    private_total_mb = private_total_bytes / (1024 * 1024)
+    print(f"  Private Actions artifact storage ({storage_org}): {private_total_mb:.1f} MiB / {limit_mb} MiB limit")
+
+    if private_total_mb >= limit_mb:
+        print(
+            f"Error: private Actions artifact storage ({private_total_mb:.1f} MiB) meets or exceeds {limit_mb} MiB limit. "
+            "Prune old artifacts or move large handoffs to draft staging releases before tagging.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if private_total_mb >= warn_mb:
+        print(
+            f"Warning: private Actions artifact storage ({private_total_mb:.1f} MiB) is nearing the {limit_mb} MiB limit.",
+            file=sys.stderr,
+        )
+except RuntimeError as exc:
+    print(f"Error: pre-tag Actions artifact storage check failed: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+warn_manual_gates_upfront() {
+  local workflow_file=".github/workflows/build.yml"
+  if [[ -f "$workflow_file" ]] && grep -q "windows-signing" "$workflow_file"; then
+    echo "Manual gate notice: 'windows-package' uses protected GitHub Environment 'windows-signing'."
+    echo "  Mike's manual approval click in GitHub Actions will be required ~20 min after tag push."
+    echo "  Policy: one clear owner \"ship it\" covers the full prepare, tag, watch, verify, and publish loop."
+  fi
+}
+
 run_precheck_step() {
   if [[ $SKIP_PRECHECK -eq 1 ]]; then
     echo "Step 3 pre-check skipped (--skip-precheck)."
@@ -268,17 +454,174 @@ find_tag_run_id() {
   return 1
 }
 
+detect_wedged_sibling_job() {
+  local jobs_json="$1"
+  local wedged_timeout_sec="$2"
+  local fast_sibling_sec="${3:-120}"
+
+  printf '%s' "$jobs_json" | python3 -c '
+import datetime
+import json
+import os
+import re
+import sys
+
+wedged_timeout = int(sys.argv[1])
+fast_sibling_limit = int(sys.argv[2])
+now_override = os.environ.get("SHAREX_RELEASE_NOW_EPOCH", "").strip()
+now_ts = float(now_override) if now_override else datetime.datetime.now(datetime.timezone.utc).timestamp()
+
+raw = sys.stdin.read()
+dec = json.JSONDecoder()
+idx = 0
+jobs = []
+while idx < len(raw):
+    while idx < len(raw) and raw[idx].isspace():
+        idx += 1
+    if idx >= len(raw):
+        break
+    obj, end = dec.raw_decode(raw, idx)
+    idx = end
+    if isinstance(obj, dict):
+        jobs.extend(obj.get("jobs", []))
+
+def parse_ts(val):
+    if not val:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+def base_job_name(name):
+    return re.sub(r"\s+\([^)]+\)$", "", (name or "").strip())
+
+def is_startup_or_checkout_step(name):
+    low = (name or "").strip().lower()
+    return low == "set up job" or "actions/checkout" in low
+
+def sibling_finished_fast(job):
+    start_ts = parse_ts(job.get("started_at"))
+    if start_ts is None:
+        return False
+    status = job.get("status")
+    conclusion = job.get("conclusion")
+    if status == "completed" and conclusion == "success":
+        end_ts = parse_ts(job.get("completed_at"))
+        if end_ts is not None and (end_ts - start_ts) < fast_sibling_limit:
+            return True
+    if conclusion in ("failure", "cancelled", "timed_out"):
+        return False
+    steps = job.get("steps") or []
+    checkout_end = None
+    progressed_past = False
+    for st in steps:
+        sname = st.get("name") or ""
+        if "actions/checkout" in sname.lower() and st.get("status") == "completed" and st.get("conclusion") == "success":
+            checkout_end = parse_ts(st.get("completed_at"))
+        elif not is_startup_or_checkout_step(sname) and (st.get("started_at") or st.get("status") in ("in_progress", "completed")):
+            progressed_past = True
+    if checkout_end is not None and (progressed_past or (status == "completed" and conclusion == "success")):
+        if (checkout_end - start_ts) < fast_sibling_limit:
+            return True
+    return False
+
+def wedged_phase_and_elapsed(job):
+    status = job.get("status")
+    # Never treat environment-approval waits ("waiting") as wedged runners.
+    if status not in ("in_progress", "queued"):
+        return None, 0
+    steps = job.get("steps") or []
+    phase = "startup"
+    for st in steps:
+        sname = st.get("name") or ""
+        sstatus = st.get("status") or ""
+        if not is_startup_or_checkout_step(sname):
+            if st.get("started_at") or sstatus in ("in_progress", "completed"):
+                return None, 0
+        else:
+            if "actions/checkout" in sname.lower() and (st.get("started_at") or sstatus == "in_progress"):
+                phase = "actions/checkout"
+    ref_ts = parse_ts(job.get("started_at")) if status == "in_progress" else parse_ts(job.get("created_at"))
+    if ref_ts is None:
+        return None, 0
+    elapsed = int(now_ts - ref_ts)
+    if elapsed > wedged_timeout:
+        return phase, elapsed
+    return None, elapsed
+
+groups = {}
+for job in jobs:
+    labels = tuple(sorted(job.get("labels") or []))
+    bname = base_job_name(job.get("name"))
+    if not labels or not bname:
+        continue
+    groups.setdefault((bname, labels), []).append(job)
+
+wedged = None
+for (_bname, _labels), group_jobs in groups.items():
+    if len(group_jobs) < 2:
+        continue
+    fast_siblings = [j for j in group_jobs if sibling_finished_fast(j)]
+    if not fast_siblings:
+        continue
+    for cand in group_jobs:
+        if cand in fast_siblings:
+            continue
+        phase, elapsed = wedged_phase_and_elapsed(cand)
+        if phase is not None:
+            sib = fast_siblings[0]
+            wedged = {
+                "id": cand.get("id"),
+                "name": cand.get("name"),
+                "phase": phase,
+                "elapsed_sec": elapsed,
+                "sibling": sib.get("name"),
+            }
+            break
+    if wedged is not None:
+        break
+
+other_active = []
+if wedged is not None:
+    for job in jobs:
+        if job.get("id") == wedged["id"]:
+            continue
+        if job.get("status") != "completed":
+            other_active.append(job.get("name") or str(job.get("id")))
+
+print(json.dumps({"wedged": wedged, "other_active_jobs": other_active}))
+' "$wedged_timeout_sec" "$fast_sibling_sec"
+}
+
 monitor_release_run() {
   local run_id="$1"
   local interval="$2"
   local gh_repo="$3"
-  local line="" status="" conclusion="" run_url=""
+  local retry_backoff="${4:-${MACOS_RETRY_BACKOFF:-60}}"
+  local max_retries="${5:-${MAX_MACOS_RETRIES:-0}}"
+  local line="" status="" conclusion="" run_url="" run_attempt=1
+  local jobs_raw="" jobs_json="" verdict_json="" retryable="false" bad_macos_summary=""
   local failed_job_id="" failed_job_name="" log_file=""
+  local wedged_result="" wedged_id="" wedged_name="" wedged_phase="" wedged_elapsed="" wedged_sibling=""
+  local other_active="" wedged_reruns=0 wedged_timeout_sec=$(( WEDGED_TIMEOUT_MIN * 60 ))
+  local macos_retries=0 retry_label=""
+  local rerun_poll_sec="${SHAREX_RELEASE_CANCEL_POLL_SEC:-5}"
+  local wait_attempt=0 max_wait_attempts=30 new_line="" new_status="" new_attempt=""
+
+  if [[ -z "${SHAREX_RELEASE_CANCEL_POLL_SEC:-}" && "$interval" -lt "$rerun_poll_sec" ]]; then
+    rerun_poll_sec="$interval"
+  fi
+
+  require_cmd jq
 
   while true; do
-    line="$(gh run view "$run_id" --repo "$gh_repo" --json status,conclusion,url --jq '[.status, (.conclusion // "n/a"), .url] | @tsv')"
-    IFS=$'\t' read -r status conclusion run_url <<< "$line"
-    echo "Run $run_id: status=$status conclusion=$conclusion url=$run_url"
+    if ! line="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" --jq '[.status, (.conclusion // "n/a"), (.html_url // ""), (.run_attempt // 1)] | @tsv')"; then
+      echo "Error: failed to fetch workflow run $run_id." >&2
+      return 1
+    fi
+    IFS=$'\t' read -r status conclusion run_url run_attempt <<< "$line"
+    echo "Run $run_id (attempt $run_attempt): status=$status conclusion=$conclusion url=$run_url"
 
     if [[ "$status" == "completed" ]]; then
       if [[ "$conclusion" == "success" ]]; then
@@ -286,8 +629,76 @@ monitor_release_run() {
         return 0
       fi
 
-      failed_job_id="$(gh run view "$run_id" --repo "$gh_repo" --json jobs --jq '.jobs[] | select(.conclusion=="failure") | .databaseId' | head -n 1 || true)"
-      failed_job_name="$(gh run view "$run_id" --repo "$gh_repo" --json jobs --jq '.jobs[] | select(.conclusion=="failure") | .name' | head -n 1 || true)"
+      if ! jobs_raw="$(gh api --paginate "repos/${gh_repo}/actions/runs/${run_id}/jobs?per_page=100")"; then
+        echo "Error: failed to fetch jobs for workflow run $run_id." >&2
+        return 1
+      fi
+      jobs_json="$(printf '%s' "$jobs_raw" | jq -s '{jobs: (map(.jobs // []) | add // [])}')"
+
+      verdict_json="$(printf '%s' "$jobs_json" | jq -c --arg run_conclusion "$conclusion" '
+        def is_macos: ((.name // "") | ascii_downcase | test("macos"));
+        def is_bad: ((.conclusion // "") as $c | $c == "failure" or $c == "cancelled" or $c == "timed_out" or $c == "startup_failure");
+        def is_outage:
+          (((.steps // []) | map(select(.conclusion == "failure")) | length) == 0) and
+          (
+            ((.runner_name // "") == "") or
+            (((.steps // []) | length) == 0)
+          );
+        (.jobs // []) as $jobs |
+        ($jobs | map(select((is_macos | not) and is_bad))) as $bad_non_macos |
+        ($jobs | map(select(is_macos and is_bad))) as $bad_macos |
+        {
+          retryable: ($run_conclusion != "cancelled" and ($bad_non_macos | length) == 0 and ($bad_macos | length) > 0 and ($bad_macos | all(is_outage))),
+          bad_macos_summary: ($bad_macos | map("\(.name) (\(.id): \(.conclusion))") | join(", ")),
+          first_failed_id: (($bad_non_macos + $bad_macos)[0].id // ""),
+          first_failed_name: (($bad_non_macos + $bad_macos)[0].name // "")
+        }
+      ')"
+
+      retryable="$(printf '%s' "$verdict_json" | jq -r '.retryable')"
+      bad_macos_summary="$(printf '%s' "$verdict_json" | jq -r '.bad_macos_summary')"
+      failed_job_id="$(printf '%s' "$verdict_json" | jq -r '.first_failed_id')"
+      failed_job_name="$(printf '%s' "$verdict_json" | jq -r '.first_failed_name')"
+
+      if [[ "$retryable" == "true" ]]; then
+        if [[ "$max_retries" -gt 0 && "$macos_retries" -ge "$max_retries" ]]; then
+          echo "Reached --max-macos-retries ($max_retries) after hosted macOS runner outage on run $run_id: $bad_macos_summary" >&2
+        else
+          macos_retries=$((macos_retries + 1))
+          if [[ "$max_retries" -gt 0 ]]; then
+            retry_label="${macos_retries}/${max_retries}"
+          else
+            retry_label="${macos_retries}"
+          fi
+          echo "Detected transient hosted macOS runner outage (retry $retry_label, prev_attempt=$run_attempt, backoff=${retry_backoff}s): $bad_macos_summary"
+          sleep "$retry_backoff"
+          echo "Triggering rerun of failed jobs for run $run_id..."
+          if ! gh run rerun "$run_id" --failed --repo "$gh_repo"; then
+            echo "Error: failed to rerun workflow run $run_id." >&2
+            return 1
+          fi
+
+          wait_attempt=1
+          while [[ $wait_attempt -le $max_wait_attempts ]]; do
+            sleep "$rerun_poll_sec"
+            new_line="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" --jq '[.status, (.run_attempt // 1)] | @tsv' 2>/dev/null || true)"
+            if [[ -n "$new_line" ]]; then
+              IFS=$'\t' read -r new_status new_attempt <<< "$new_line"
+              if [[ "$new_status" != "completed" ]] || { [[ "$new_attempt" =~ ^[0-9]+$ ]] && [[ "$new_attempt" -gt "$run_attempt" ]]; }; then
+                echo "Rerun started for run $run_id (status=$new_status attempt=$new_attempt)."
+                break
+              fi
+            fi
+            wait_attempt=$((wait_attempt + 1))
+          done
+          if [[ $wait_attempt -gt $max_wait_attempts ]]; then
+            echo "Error: timed out waiting for rerun of run $run_id to advance past attempt $run_attempt." >&2
+            return 1
+          fi
+          continue
+        fi
+      fi
+
       if [[ -n "$failed_job_id" ]]; then
         log_file="release-run-${run_id}-job-${failed_job_id}.log"
         echo "First failing job: ${failed_job_name:-unknown} ($failed_job_id)" >&2
@@ -295,6 +706,63 @@ monitor_release_run() {
         echo "Saved failing job log to: $log_file" >&2
       fi
       return 1
+    fi
+
+    jobs_json="$(gh api --paginate "repos/${gh_repo}/actions/runs/${run_id}/jobs?per_page=100" 2>/dev/null || true)"
+    if [[ -n "$jobs_json" ]]; then
+      wedged_result="$(detect_wedged_sibling_job "$jobs_json" "$wedged_timeout_sec" 120 || true)"
+      wedged_id="$(printf '%s' "$wedged_result" | jq -r '.wedged.id // empty' 2>/dev/null || true)"
+      if [[ -n "$wedged_id" ]]; then
+        wedged_name="$(printf '%s' "$wedged_result" | jq -r '.wedged.name')"
+        wedged_phase="$(printf '%s' "$wedged_result" | jq -r '.wedged.phase')"
+        wedged_elapsed="$(printf '%s' "$wedged_result" | jq -r '.wedged.elapsed_sec')"
+        wedged_sibling="$(printf '%s' "$wedged_result" | jq -r '.wedged.sibling')"
+        other_active="$(printf '%s' "$wedged_result" | jq -r '.other_active_jobs | join(", ")')"
+
+        if [[ $wedged_reruns -ge $MAX_WEDGED_RERUNS ]]; then
+          echo "Warning: wedged job '${wedged_name}' (${wedged_id}) stuck ${wedged_elapsed}s on ${wedged_phase}, but max wedged reruns (${MAX_WEDGED_RERUNS}) reached." >&2
+        elif [[ -n "$other_active" ]]; then
+          echo "Warning: wedged job '${wedged_name}' (${wedged_id}) stuck ${wedged_elapsed}s on ${wedged_phase} while sibling '${wedged_sibling}' finished fast; waiting for active peer jobs (${other_active}) before cancelling and rerunning." >&2
+        else
+          echo "Wedged job detected: '${wedged_name}' (job ${wedged_id}) stuck ${wedged_elapsed}s on ${wedged_phase} while sibling '${wedged_sibling}' finished in <2m. Cancelling and rerunning single job..." >&2
+          if gh run cancel "$run_id" --repo "$gh_repo" >/dev/null 2>&1; then
+            wait_attempt=1
+            new_status=""
+            while [[ $wait_attempt -le 18 ]]; do
+              new_status="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" --jq '.status' 2>/dev/null || true)"
+              [[ "$new_status" == "completed" ]] && break
+              sleep "$rerun_poll_sec"
+              wait_attempt=$((wait_attempt + 1))
+            done
+            if [[ "$new_status" == "completed" ]]; then
+              if gh run rerun "$run_id" --repo "$gh_repo" --job "$wedged_id" >/dev/null 2>&1; then
+                wedged_reruns=$((wedged_reruns + 1))
+                echo "Triggered single-job rerun for '${wedged_name}' (job ${wedged_id}, recovery ${wedged_reruns}/${MAX_WEDGED_RERUNS})." >&2
+                # Wait briefly for GitHub to transition the run out of completed or increment run_attempt.
+                wait_attempt=1
+                while [[ $wait_attempt -le 6 ]]; do
+                  new_line="$(gh api "repos/${gh_repo}/actions/runs/${run_id}" --jq '[.status, (.run_attempt // 1)] | @tsv' 2>/dev/null || true)"
+                  if [[ -n "$new_line" ]]; then
+                    IFS=$'\t' read -r new_status new_attempt <<< "$new_line"
+                    if [[ "$new_status" != "completed" ]] || { [[ "$new_attempt" =~ ^[0-9]+$ ]] && [[ "$new_attempt" -gt "$run_attempt" ]]; }; then
+                      break
+                    fi
+                  fi
+                  sleep "$rerun_poll_sec"
+                  wait_attempt=$((wait_attempt + 1))
+                done
+                continue
+              else
+                echo "Warning: failed to rerun wedged job ${wedged_id} on run ${run_id}." >&2
+              fi
+            else
+              echo "Warning: run ${run_id} did not finish cancelling within timeout (status=${new_status:-unknown}); continuing to monitor." >&2
+            fi
+          else
+            echo "Warning: failed to cancel run ${run_id} for wedged job ${wedged_id}." >&2
+          fi
+        fi
+      fi
     fi
 
     sleep "$interval"
@@ -450,6 +918,9 @@ ensure_release_body_and_title() {
     if [[ -n "$existing_body" ]]; then
       printf '\n%s\n' "$existing_body"
     else
+      if printf '%s' "$release_json" | jq -e '.assets | any(.name | test("-macos-"))' >/dev/null 2>&1; then
+        printf '\n> **macOS note:** macOS builds are ad-hoc signed (not Apple Developer signed or notarized). On first launch, right-click the app and choose **Open** (or allow it in **System Settings > Privacy & Security**).\n'
+      fi
       checksum_rows="$(printf '%s' "$release_json" | jq -r '.assets | sort_by(.name)[] | "| \(.name) | `\((.digest // "pending") | sub("^sha256:"; ""))` |"')"
       if [[ -n "$checksum_rows" ]]; then
         printf '\n| File | SHA256 |\n| --- | --- |\n%s\n' "$checksum_rows"
@@ -567,9 +1038,17 @@ ASSUME_CHANGELOG_DONE=0
 SKIP_CHANGELOG=0
 CHANGELOG_PATH="CHANGELOG.md"
 NO_CHANGELOG_PUSH=0
+EXPECTED_SHA=""
+SKIP_STORAGE_CHECK=0
+STORAGE_ORG="ShareX"
+STORAGE_LIMIT_MB=450
 SKIP_PRECHECK=0
 MONITOR=0
 MONITOR_INTERVAL=120
+MACOS_RETRY_BACKOFF=60
+MAX_MACOS_RETRIES=0
+WEDGED_TIMEOUT_MIN=10
+MAX_WEDGED_RERUNS=2
 RELEASE_WAIT_MINUTES=30
 WORKFLOW_NAME="Release"
 ASSET_SET="all"
@@ -580,6 +1059,10 @@ SET_PRERELEASE=""
 KEEP_DRAFT=0
 
 PASSTHROUGH_ARGS=()
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-maintenance)
@@ -607,6 +1090,25 @@ while [[ $# -gt 0 ]]; do
       NO_CHANGELOG_PUSH=1
       shift
       ;;
+    --expected-sha)
+      [[ $# -ge 2 && "$2" =~ ^[0-9a-f]{40}$ ]] || { echo "Error: --expected-sha requires a lowercase 40-hex commit SHA." >&2; exit 1; }
+      EXPECTED_SHA="$2"
+      shift 2
+      ;;
+    --skip-storage-check)
+      SKIP_STORAGE_CHECK=1
+      shift
+      ;;
+    --storage-org)
+      [[ $# -ge 2 ]] || { echo "Error: --storage-org requires an organization name." >&2; exit 1; }
+      STORAGE_ORG="$2"
+      shift 2
+      ;;
+    --storage-limit-mb)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "Error: --storage-limit-mb requires a positive integer." >&2; exit 1; }
+      STORAGE_LIMIT_MB="$2"
+      shift 2
+      ;;
     --skip-precheck)
       SKIP_PRECHECK=1
       shift
@@ -618,6 +1120,26 @@ while [[ $# -gt 0 ]]; do
     --monitor-interval)
       [[ $# -ge 2 ]] || { echo "Error: --monitor-interval requires seconds." >&2; exit 1; }
       MONITOR_INTERVAL="$2"
+      shift 2
+      ;;
+    --macos-retry-backoff)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "Error: --macos-retry-backoff requires positive seconds." >&2; exit 1; }
+      MACOS_RETRY_BACKOFF="$2"
+      shift 2
+      ;;
+    --max-macos-retries)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "Error: --max-macos-retries requires a non-negative integer." >&2; exit 1; }
+      MAX_MACOS_RETRIES="$2"
+      shift 2
+      ;;
+    --wedged-timeout-min)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "Error: --wedged-timeout-min requires positive minutes." >&2; exit 1; }
+      WEDGED_TIMEOUT_MIN="$2"
+      shift 2
+      ;;
+    --max-wedged-reruns)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "Error: --max-wedged-reruns requires a non-negative integer." >&2; exit 1; }
+      MAX_WEDGED_RERUNS="$2"
       shift 2
       ;;
     --release-wait)
@@ -723,7 +1245,11 @@ fi
 RELEASE_TARGET_VERSION=""
 resolve_release_target_version
 run_changelog_step "$RELEASE_TARGET_VERSION"
+lock_target_commit_sha
+run_storage_check_step
 run_precheck_step
+verify_locked_commit_sha
+warn_manual_gates_upfront
 
 echo "Step 3: bumping version, committing, and tagging..."
 bash "$BUMP_SCRIPT" "${PASSTHROUGH_ARGS[@]}"
@@ -739,6 +1265,7 @@ if passthrough_has_flag "--no-tag" || passthrough_has_flag "--no-push"; then
 fi
 
 require_cmd gh
+require_cmd jq
 new_version="$(read_workspace_version "Cargo.toml")"
 tag_name="v${new_version}"
 
@@ -750,7 +1277,7 @@ if [[ $MONITOR -eq 1 ]]; then
   run_id="$(find_tag_run_id "$WORKFLOW_NAME" "$tag_name" "$GH_TARGET_REPO" || true)"
   [[ -n "$run_id" ]] || { echo "Error: could not find workflow run for tag $tag_name." >&2; exit 1; }
   echo "Found workflow run: $run_id"
-  if ! monitor_release_run "$run_id" "$MONITOR_INTERVAL" "$GH_TARGET_REPO"; then
+  if ! monitor_release_run "$run_id" "$MONITOR_INTERVAL" "$GH_TARGET_REPO" "$MACOS_RETRY_BACKOFF" "$MAX_MACOS_RETRIES"; then
     echo "Release workflow failed. Fix the root cause, commit/push, and retry with the next patch version." >&2
     exit 1
   fi

@@ -1,9 +1,6 @@
 name: Release
 
-# Builds and packages ShareX-Lite across Windows (x64, arm64) and Linux (x64, arm64).
-# macOS ARM64 builds run on the private companion repo `ShareX/macos-builder`
-# (`sharex-lite-macos.yml`, self-hosted `meepbook-macos` runner) and are transferred to the
-# draft release by a trusted operator via `scripts/upload-macos-release-assets.sh`.
+# Builds and packages ShareX-Lite across Windows (x64, arm64), macOS (arm64), and Linux (x64, arm64).
 # Runs on tagged releases (`vX.Y.Z`) or manual workflow_dispatch (with `dry_run: true` by default so test runs
 # stage downloadable run artifacts and checksums without creating a GitHub Release).
 on:
@@ -21,11 +18,12 @@ on:
           - dist
         default: release-fast
       platforms:
-        description: Target platforms to build and package (macOS runs in private companion CI)
+        description: Target platforms to build and package
         type: choice
         options:
           - all
           - windows
+          - macos
           - linux
         default: all
       dry_run:
@@ -196,8 +194,16 @@ jobs:
         if: matrix.arch == 'x64'
         shell: pwsh
         run: |
-          & "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\sharex.exe" --version
-          & "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\sharex-trigger.exe" --version
+          $expectedBase = ("${{ needs.prepare.outputs.version }}" -replace '-.*$', '')
+          $sharexVer = (& "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\sharex.exe" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sharexVer -ne "sharex $expectedBase") {
+            throw "Unexpected sharex.exe --version output: '$sharexVer' (expected 'sharex $expectedBase')"
+          }
+          $triggerVer = (& "target\${{ matrix.target }}\${{ needs.prepare.outputs.profile }}\sharex-trigger.exe" --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $triggerVer -ne "sharex-trigger $expectedBase") {
+            throw "Unexpected sharex-trigger.exe --version output: '$triggerVer' (expected 'sharex-trigger $expectedBase')"
+          }
+          Write-Host "Verified Windows x64 CLI versions: $sharexVer, $triggerVer"
 
       # The notices are written from Cargo.lock with `cargo metadata`, so they are written here, where the toolchain is,
       # and the packaging job (which has no toolchain and runs no build) takes them as they are.
@@ -322,6 +328,118 @@ jobs:
             -Sign:($env:SIGN -eq 'true') `
             -OutputDir "${{ runner.temp }}\package"
 
+      # Static inspection only: never execute crate or downloaded binaries inside the signing job.
+      - name: Verify unpacked Windows bundle contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ needs.prepare.outputs.version }}"
+          $baseVer = ($ver -replace '-.*$', '')
+          $escapedBase = [regex]::Escape($baseVer)
+          $arch = "${{ matrix.arch }}"
+          $expectedMachine = if ($arch -eq "arm64") { 0xAA64 } else { 0x8664 }
+          $pkgDir = "${{ runner.temp }}\package"
+          $portableZip = Join-Path $pkgDir "ShareX-Lite-$ver-portable-$arch.zip"
+          $setupExe = Join-Path $pkgDir "ShareX-Lite-$ver-setup-$arch.exe"
+          $verifyDir = Join-Path "${{ runner.temp }}" "verify-win-$arch"
+
+          function Assert-PeFile {
+            param([string]$Path, [int]$ExpectedMachine = 0)
+            if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+              throw "Missing required binary: $Path"
+            }
+            $item = Get-Item -LiteralPath $Path
+            if ($item.Length -le 0) {
+              throw "Binary is empty: $Path"
+            }
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+              throw "File is not a valid PE binary (missing MZ header): $Path"
+            }
+            if ($ExpectedMachine -ne 0) {
+              $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+              if ($peOffset -lt 0 -or ($peOffset + 6) -gt $bytes.Length) {
+                throw "Invalid PE header offset in $Path"
+              }
+              if ($bytes[$peOffset] -ne 0x50 -or $bytes[$peOffset + 1] -ne 0x45 -or $bytes[$peOffset + 2] -ne 0 -or $bytes[$peOffset + 3] -ne 0) {
+                throw "Missing PE signature in $Path"
+              }
+              $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+              if ($machine -ne $ExpectedMachine) {
+                throw ("PE machine mismatch for {0}: got 0x{1:X4}, expected 0x{2:X4}" -f $Path, $machine, $ExpectedMachine)
+              }
+            }
+          }
+
+          function Assert-VersionMatches {
+            param([string]$Path, [string]$Pattern, [string]$BaseVer)
+            $vi = (Get-Item -LiteralPath $Path).VersionInfo
+            $candidates = @($vi.ProductVersion, $vi.FileVersion) | ForEach-Object { if ($_ ) { $_.Trim() } } | Where-Object { $_ }
+            if ($candidates.Count -eq 0) {
+              throw "Missing PE VersionInfo metadata on $Path (expected $BaseVer)"
+            }
+            foreach ($cand in $candidates) {
+              if ($cand -notmatch $Pattern) {
+                throw "VersionInfo mismatch on $Path: got '$cand', expected version matching '$BaseVer'"
+              }
+            }
+          }
+
+          if (Test-Path -LiteralPath $verifyDir) {
+            Remove-Item -LiteralPath $verifyDir -Recurse -Force
+          }
+
+          try {
+            if (-not (Test-Path -LiteralPath $portableZip -PathType Leaf) -or (Get-Item -LiteralPath $portableZip).Length -le 0) {
+              throw "Missing or empty portable archive: $portableZip"
+            }
+            Assert-PeFile -Path $setupExe
+            Assert-VersionMatches -Path $setupExe -Pattern "^$escapedBase(\.0)?($|-)" -BaseVer $baseVer
+
+            Expand-Archive -LiteralPath $portableZip -DestinationPath $verifyDir -Force
+
+            foreach ($exe in @("sharex.exe", "sharex-trigger.exe", "ffmpeg.exe")) {
+              Assert-PeFile -Path (Join-Path $verifyDir $exe) -ExpectedMachine $expectedMachine
+            }
+            Assert-VersionMatches -Path (Join-Path $verifyDir "sharex.exe") -Pattern "^$escapedBase(\.0)?($|-)" -BaseVer $baseVer
+
+            $icoPath = Join-Path $verifyDir "ShareX_File_Icon.ico"
+            if (-not (Test-Path -LiteralPath $icoPath -PathType Leaf)) {
+              throw "Missing required icon in portable bundle: ShareX_File_Icon.ico"
+            }
+            $icoBytes = [System.IO.File]::ReadAllBytes($icoPath)
+            if ($icoBytes.Length -lt 6 -or $icoBytes[0] -ne 0 -or $icoBytes[1] -ne 0 -or $icoBytes[2] -ne 1 -or $icoBytes[3] -ne 0) {
+              throw "Invalid or empty ICO header in $icoPath"
+            }
+
+            foreach ($reqFile in @("LICENSE.txt", "Licenses\ThirdPartyNotices.txt", "Licenses\FFmpeg_license.txt")) {
+              $fullPath = Join-Path $verifyDir $reqFile
+              if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf) -or (Get-Item -LiteralPath $fullPath).Length -le 0) {
+                throw "Missing or empty required license file in portable bundle: $reqFile"
+              }
+            }
+
+            $portableMarker = Join-Path $verifyDir "Portable"
+            if (-not (Test-Path -LiteralPath $portableMarker -PathType Leaf)) {
+              throw "Missing Portable marker file in portable bundle"
+            }
+
+            $expectedDlls = @(Get-ChildItem -Path $env:PREBUILT -Filter "*.dll" -File -ErrorAction SilentlyContinue)
+            foreach ($dll in $expectedDlls) {
+              Assert-PeFile -Path (Join-Path $verifyDir $dll.Name) -ExpectedMachine $expectedMachine
+            }
+            $bundledDlls = @(Get-ChildItem -Path $verifyDir -Filter "*.dll" -File -ErrorAction SilentlyContinue)
+            foreach ($dll in $bundledDlls) {
+              Assert-PeFile -Path $dll.FullName -ExpectedMachine $expectedMachine
+            }
+
+            Write-Host "Verified unpacked Windows $arch bundle contents (version=$baseVer, dlls=$($bundledDlls.Count))."
+          } finally {
+            if (Test-Path -LiteralPath $verifyDir) {
+              Remove-Item -LiteralPath $verifyDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -330,6 +448,173 @@ jobs:
             ${{ runner.temp }}\package\ShareX-Lite-${{ needs.prepare.outputs.version }}-setup-${{ matrix.arch }}.exe
             ${{ runner.temp }}\package\ShareX-Lite-${{ needs.prepare.outputs.version }}-portable-${{ matrix.arch }}.zip
           if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    needs: prepare
+    if: github.event_name == 'push' || inputs.platforms == 'all' || inputs.platforms == 'macos'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+    env:
+      HAS_SIGNING_CERTIFICATE: ${{ needs.prepare.outputs.is_tag == 'true' && secrets.MACOS_CERTIFICATE != '' }}
+      MACOS_NOTARY_TIMEOUT: 14400
+      MACOSX_DEPLOYMENT_TARGET: "13.4"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - if: needs.prepare.outputs.is_tag != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: v2-release-${{ matrix.target }}-${{ needs.prepare.outputs.profile }}
+          save-if: false
+
+      - name: Set API keys
+        shell: pwsh
+        env:
+          API_KEYS: ${{ secrets.API_KEYS }}
+        run: ./scripts/api-keys-env.ps1
+
+      - name: Build macOS binaries
+        shell: bash
+        env:
+          # A release tag builds without the Dev flag (main_window::DEV); every other build keeps it.
+          SHAREX_DEV: ${{ needs.prepare.outputs.is_tag == 'true' && 'false' || 'true' }}
+        run: |
+          cargo build --profile "${{ needs.prepare.outputs.profile }}" --target "${{ matrix.target }}" -p sharex -p sharex-trigger --locked
+
+      # After the build, so no build script ever runs with the signing keychain unlocked.
+      # When MACOS_CERTIFICATE is unset, package-macos.sh signs the app bundle ad hoc.
+      - name: Import signing certificate
+        if: env.HAS_SIGNING_CERTIFICATE == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          echo "MACOS_SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
+          if [ -n "$MACOS_NOTARY_KEY" ]; then
+            echo "$MACOS_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            {
+              echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+              echo "MACOS_NOTARY_KEY_ID=$MACOS_NOTARY_KEY_ID"
+              echo "MACOS_NOTARY_ISSUER=$MACOS_NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Package ShareX-Lite.app (.dmg and .zip)
+        run: |
+          ./packaging/macos/package-macos.sh \
+            --prebuilt-dir "target/${{ matrix.target }}/${{ needs.prepare.outputs.profile }}" \
+            --version "${{ needs.prepare.outputs.version }}" \
+            "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/package"
+
+      - name: Verify unpacked macOS bundle contents
+        run: |
+          ver="${{ needs.prepare.outputs.version }}"
+          base_ver="${ver%%-*}"
+          arch="${{ matrix.arch }}"
+          dmg="$RUNNER_TEMP/package/ShareX-Lite-${ver}-macos-${arch}.dmg"
+          zip_file="$RUNNER_TEMP/package/ShareX-Lite-${ver}-macos-${arch}.zip"
+          app="$RUNNER_TEMP/app/ShareX-Lite.app"
+
+          rm -rf "$RUNNER_TEMP/app"
+          test -s "$dmg"
+          test -s "$zip_file"
+          hdiutil verify "$dmg"
+          ditto -x -k "$zip_file" "$RUNNER_TEMP/app"
+
+          plutil -lint "$app/Contents/Info.plist"
+          plist_short_ver="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+          plist_bundle_ver="$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
+          if [[ "$plist_short_ver" != "$ver" || "$plist_bundle_ver" != "$ver" ]]; then
+            echo "Info.plist version mismatch: short='$plist_short_ver' bundle='$plist_bundle_ver' expected='$ver'" >&2
+            exit 1
+          fi
+
+          for bin in sharex sharex-trigger ffmpeg; do
+            test -x "$app/Contents/MacOS/$bin" && test -s "$app/Contents/MacOS/$bin"
+            lipo "$app/Contents/MacOS/$bin" -verify_arch "${arch/x64/x86_64}"
+          done
+          while IFS= read -r dylib; do
+            test -s "$dylib"
+            lipo "$dylib" -verify_arch "${arch/x64/x86_64}"
+          done < <(find "$app/Contents/MacOS" -maxdepth 2 -name '*.dylib' -type f)
+
+          test -s "$app/Contents/Resources/ShareX.icns"
+          python3 - "$app/Contents/Resources/ShareX.icns" <<'PY'
+          import sys
+          with open(sys.argv[1], "rb") as fh:
+              hdr = fh.read(4)
+          if hdr != b"icns":
+              raise SystemExit(f"Invalid ICNS header: {sys.argv[1]}")
+          PY
+
+          test -s "$app/Contents/Resources/LICENSE.txt"
+          test -s "$app/Contents/Resources/Licenses/ThirdPartyNotices.txt"
+          test -s "$app/Contents/Resources/Licenses/FFmpeg_license.txt"
+
+          codesign --verify --strict --deep "$app"
+          if xcrun stapler validate -q "$app" 2>/dev/null; then
+            spctl --assess --type execute --verbose "$app"
+          fi
+
+          actual_sharex="$("$app/Contents/MacOS/sharex" --version)"
+          if [[ "$actual_sharex" != "sharex ${base_ver}" ]]; then
+            echo "Unexpected sharex --version: '$actual_sharex' (expected 'sharex ${base_ver}')" >&2
+            exit 1
+          fi
+          actual_trigger="$("$app/Contents/MacOS/sharex-trigger" --version)"
+          if [[ "$actual_trigger" != "sharex-trigger ${base_ver}" ]]; then
+            echo "Unexpected sharex-trigger --version: '$actual_trigger' (expected 'sharex-trigger ${base_ver}')" >&2
+            exit 1
+          fi
+          "$app/Contents/MacOS/ffmpeg" -version >/dev/null
+          echo "Verified unpacked macOS ${arch} bundle contents (version=${ver})."
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ShareX-Lite-${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/package/*.dmg
+            ${{ runner.temp }}/package/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove signing keychain
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/signing.keychain-db" ] && security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
 
   linux:
     name: Linux (${{ matrix.arch }})
@@ -341,7 +626,7 @@ jobs:
       matrix:
         arch: [x64, arm64]
     env:
-      HAS_LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY != '' }}
+      HAS_LINUX_GPG_KEY: ${{ needs.prepare.outputs.is_tag == 'true' && secrets.LINUX_GPG_KEY != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -473,26 +758,72 @@ jobs:
             "$RUNNER_TEMP/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz" \
             "$RUNNER_TEMP/package"
 
-      - name: Smoke check tarball, .deb, and AppImage
+      - name: Verify unpacked Linux bundles and smoke check
         run: |
           ver="${{ needs.prepare.outputs.version }}"
+          base_ver="${ver%%-*}"
           arch="${{ matrix.arch }}"
+
+          assert_png() {
+            local path="$1"
+            test -s "$path" || { echo "Missing or empty PNG asset: $path" >&2; exit 1; }
+            python3 - "$path" <<'PY'
+          import sys
+          with open(sys.argv[1], "rb") as fh:
+              hdr = fh.read(8)
+          if hdr != b"\x89PNG\r\n\x1a\n":
+              raise SystemExit(f"Invalid PNG header: {sys.argv[1]}")
+          PY
+          }
+
+          assert_version() {
+            local expected="$1"
+            shift
+            local actual
+            actual="$("$@")"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Version mismatch for '$*': got '$actual', expected '$expected'" >&2
+              exit 1
+            fi
+          }
 
           rm -rf "$RUNNER_TEMP/tar-extract" "$RUNNER_TEMP/local" "$RUNNER_TEMP/fakehome" "$RUNNER_TEMP/appimage-check"
           mkdir -p "$RUNNER_TEMP/tar-extract" "$RUNNER_TEMP/fakehome/.config"
           tar -C "$RUNNER_TEMP/tar-extract" -xzf "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.tar.gz"
+
+          tar_root="$RUNNER_TEMP/tar-extract/ShareX-Lite-${ver}-linux-${arch}"
+          test -x "$tar_root/app/sharex" && test -s "$tar_root/app/sharex"
+          test -x "$tar_root/app/sharex-trigger" && test -s "$tar_root/app/sharex-trigger"
+          test -x "$tar_root/app/ffmpeg" && test -s "$tar_root/app/ffmpeg"
+          test -x "$tar_root/install.sh" && test -s "$tar_root/install.sh"
+          assert_png "$tar_root/sharex.png"
+          test -s "$tar_root/LICENSE.txt"
+          test -s "$tar_root/app/Licenses/ThirdPartyNotices.txt"
+          test -s "$tar_root/app/Licenses/FFmpeg_license.txt"
+          while IFS= read -r so_file; do
+            test -s "$so_file"
+          done < <(find "$tar_root/app" -maxdepth 2 -name '*.so*' -type f)
+
           HOME="$RUNNER_TEMP/fakehome" XDG_CONFIG_HOME="$RUNNER_TEMP/fakehome/.config" PREFIX="$RUNNER_TEMP/local" \
-            "$RUNNER_TEMP/tar-extract/ShareX-Lite-${ver}-linux-${arch}/install.sh"
-          "$RUNNER_TEMP/local/bin/sharex-lite" --version
-          "$RUNNER_TEMP/local/bin/sharex-lite-trigger" --version
+            "$tar_root/install.sh"
+          assert_version "sharex ${base_ver}" "$RUNNER_TEMP/local/bin/sharex-lite" --version
+          assert_version "sharex-trigger ${base_ver}" "$RUNNER_TEMP/local/bin/sharex-lite-trigger" --version
           test -x "$RUNNER_TEMP/local/lib/sharex-lite/app/ffmpeg"
-          test -f "$RUNNER_TEMP/local/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
+          test -s "$RUNNER_TEMP/local/lib/sharex-lite/app/Licenses/ThirdPartyNotices.txt"
+          test -s "$RUNNER_TEMP/local/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
+          test -s "$RUNNER_TEMP/local/share/licenses/sharex-lite/LICENSE.txt"
+          test -s "$RUNNER_TEMP/local/share/applications/com.kovaforge.sharex-lite.desktop"
+          assert_png "$RUNNER_TEMP/local/share/icons/hicolor/256x256/apps/sharex-lite.png"
           "$RUNNER_TEMP/local/lib/sharex-lite/app/ffmpeg" -version >/dev/null
 
           if command -v apt-get >/dev/null 2>&1; then
             sudo apt-get install -yq "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.deb"
-            /usr/bin/sharex-lite --version
-            /usr/bin/sharex-lite-trigger --version
+            assert_version "sharex ${base_ver}" /usr/bin/sharex-lite --version
+            assert_version "sharex-trigger ${base_ver}" /usr/bin/sharex-lite-trigger --version
+            assert_png /usr/share/icons/hicolor/256x256/apps/sharex-lite.png
+            test -s /usr/share/applications/com.kovaforge.sharex-lite.desktop
+            test -s /usr/share/licenses/sharex-lite/LICENSE.txt
+            test -s /usr/lib/sharex-lite/app/Licenses/ThirdPartyNotices.txt
             test ! -e /usr/lib/sharex-lite/app/ffmpeg
             test ! -e /usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt
             command -v ffmpeg >/dev/null
@@ -503,15 +834,29 @@ jobs:
 
           mkdir -p "$RUNNER_TEMP/appimage-check"
           (cd "$RUNNER_TEMP/appimage-check" && "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.AppImage" --appimage-extract >/dev/null)
-          "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun" --version
-          "$RUNNER_TEMP/appimage-check/squashfs-root/AppRun" --trigger --version
-          test -x "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex-lite/app/ffmpeg"
-          test -f "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
-          "$RUNNER_TEMP/appimage-check/squashfs-root/usr/lib/sharex-lite/app/ffmpeg" -version >/dev/null
+          appdir="$RUNNER_TEMP/appimage-check/squashfs-root"
+          test -x "$appdir/AppRun" && test -s "$appdir/AppRun"
+          test -x "$appdir/usr/lib/sharex-lite/app/sharex" && test -s "$appdir/usr/lib/sharex-lite/app/sharex"
+          test -x "$appdir/usr/lib/sharex-lite/app/sharex-trigger" && test -s "$appdir/usr/lib/sharex-lite/app/sharex-trigger"
+          test -x "$appdir/usr/lib/sharex-lite/app/ffmpeg" && test -s "$appdir/usr/lib/sharex-lite/app/ffmpeg"
+          test -x "$appdir/usr/bin/sharex-lite"
+          test -x "$appdir/usr/bin/sharex-lite-trigger"
+          assert_png "$appdir/sharex-lite.png"
+          assert_png "$appdir/.DirIcon"
+          assert_png "$appdir/usr/share/icons/hicolor/256x256/apps/sharex-lite.png"
+          test -s "$appdir/com.kovaforge.sharex-lite.desktop"
+          test -s "$appdir/usr/share/applications/com.kovaforge.sharex-lite.desktop"
+          test -s "$appdir/usr/share/licenses/sharex-lite/LICENSE.txt"
+          test -s "$appdir/usr/lib/sharex-lite/app/Licenses/ThirdPartyNotices.txt"
+          test -s "$appdir/usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt"
+          assert_version "sharex ${base_ver}" "$appdir/AppRun" --version
+          assert_version "sharex-trigger ${base_ver}" "$appdir/AppRun" --trigger --version
+          "$appdir/usr/lib/sharex-lite/app/ffmpeg" -version >/dev/null
 
       - name: Verify .rpm installation on Fedora
         run: |
           ver="${{ needs.prepare.outputs.version }}"
+          base_ver="${ver%%-*}"
           arch="${{ matrix.arch }}"
           if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
             if [ "${{ env.HAS_LINUX_GPG_KEY }}" = "true" ]; then
@@ -519,21 +864,29 @@ jobs:
                 rpmkeys --import /package/RPM-GPG-KEY-ShareX.asc
                 rpmkeys -K "/package/ShareX-Lite-$0-linux-$1.rpm"
                 dnf install -yq "/package/ShareX-Lite-$0-linux-$1.rpm"
-                /usr/bin/sharex-lite --version
-                /usr/bin/sharex-lite-trigger --version
+                test "$(/usr/bin/sharex-lite --version)" = "sharex $2"
+                test "$(/usr/bin/sharex-lite-trigger --version)" = "sharex-trigger $2"
+                test -s /usr/share/icons/hicolor/256x256/apps/sharex-lite.png
+                test -s /usr/share/applications/com.kovaforge.sharex-lite.desktop
+                test -s /usr/share/licenses/sharex-lite/LICENSE.txt
+                test -s /usr/lib/sharex-lite/app/Licenses/ThirdPartyNotices.txt
                 test ! -e /usr/lib/sharex-lite/app/ffmpeg
                 test ! -e /usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt
                 command -v ffmpeg >/dev/null
-              ' "$ver" "$arch"
+              ' "$ver" "$arch" "$base_ver"
             else
               docker run --rm -v "$RUNNER_TEMP/package:/package:ro" fedora:latest bash -euo pipefail -c '
                 dnf install -yq "/package/ShareX-Lite-$0-linux-$1.rpm"
-                /usr/bin/sharex-lite --version
-                /usr/bin/sharex-lite-trigger --version
+                test "$(/usr/bin/sharex-lite --version)" = "sharex $2"
+                test "$(/usr/bin/sharex-lite-trigger --version)" = "sharex-trigger $2"
+                test -s /usr/share/icons/hicolor/256x256/apps/sharex-lite.png
+                test -s /usr/share/applications/com.kovaforge.sharex-lite.desktop
+                test -s /usr/share/licenses/sharex-lite/LICENSE.txt
+                test -s /usr/lib/sharex-lite/app/Licenses/ThirdPartyNotices.txt
                 test ! -e /usr/lib/sharex-lite/app/ffmpeg
                 test ! -e /usr/lib/sharex-lite/app/Licenses/FFmpeg_license.txt
                 command -v ffmpeg >/dev/null
-              ' "$ver" "$arch"
+              ' "$ver" "$arch" "$base_ver"
             fi
           else
             file "$RUNNER_TEMP/package/ShareX-Lite-${ver}-linux-${arch}.rpm" | grep -qi 'RPM'
@@ -549,6 +902,7 @@ jobs:
             ${{ runner.temp }}/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.rpm
             ${{ runner.temp }}/package/ShareX-Lite-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: error
+          retention-days: 7
 
       - name: Upload RPM GPG public key
         if: env.HAS_LINUX_GPG_KEY == 'true' && matrix.arch == 'x64'
@@ -557,6 +911,7 @@ jobs:
           name: RPM-GPG-KEY-ShareX.asc
           path: ${{ runner.temp }}/package/RPM-GPG-KEY-ShareX.asc
           if-no-files-found: error
+          retention-days: 7
 
       - name: Remove Linux GPG signing key
         if: always()
@@ -564,10 +919,8 @@ jobs:
 
   release:
     name: Release
-    needs: [prepare, windows, windows-package, linux]
-    # macOS ARM64 packages are built in the private companion repo (`ShareX/macos-builder`,
-    # workflow `sharex-lite-macos.yml`) and attached to this draft release by a trusted operator
-    # via `scripts/upload-macos-release-assets.sh` before publishing.
+    needs: [prepare, windows, windows-package, macos, linux]
+    # Runs when nothing failed; platforms a manual dispatch omitted are skipped. A tag requires every platform.
     # Keep comments out of the condition: inside `>-` they are part of the expression, and GitHub rejects the file.
     if: >-
       always() &&
@@ -575,6 +928,7 @@ jobs:
       needs.prepare.result == 'success' &&
       (needs.windows.result == 'success' || needs.windows.result == 'skipped') &&
       (needs.windows-package.result == 'success' || needs.windows-package.result == 'skipped') &&
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
       (needs.linux.result == 'success' || needs.linux.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
@@ -604,27 +958,19 @@ jobs:
           pattern: RPM-GPG-KEY-*
           merge-multiple: true
 
-      - name: Note private macOS packaging handoff
-        if: needs.prepare.outputs.is_tag == 'true' || inputs.platforms == 'all'
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          RELEASE_PROFILE: ${{ needs.prepare.outputs.profile }}
-        run: |
-          echo "::notice::macOS ARM64 assets are built in private ShareX/macos-builder (sharex-lite-macos.yml) and attached to the draft release by scripts/upload-macos-release-assets.sh before publishing."
-          {
-            echo "**Next step (macOS ARM64):** Dispatch \`sharex-lite-macos.yml\` in \`ShareX/macos-builder\` for \`sha=${GITHUB_SHA}\`, \`version=${RELEASE_VERSION}\`, \`profile=${RELEASE_PROFILE}\`, then run:"
-            echo "\`scripts/upload-macos-release-assets.sh --tag ${RELEASE_TAG} --run-id <RUN_ID>\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Create release body and SHA256 table
         env:
           # The tag and the kind of the run are read from the environment and are never written into the script: a
           # value that is read from the environment cannot become a command.
           RELEASE_TAG: ${{ github.ref_name }}
           IS_TAG: ${{ needs.prepare.outputs.is_tag }}
+          MACOS_DEVELOPER_SIGNED: ${{ needs.prepare.outputs.is_tag == 'true' && secrets.MACOS_CERTIFICATE != '' }}
         run: |
           mkdir -p Output
+          has_macos=0
+          if compgen -G "Output/ShareX-Lite-*-macos-*" >/dev/null; then
+            has_macos=1
+          fi
           table="$(
             find Output -maxdepth 1 -type f ! -name '*.sha256' -printf '%f\n' | sort | while IFS= read -r fname; do
               hash="$(sha256sum "Output/$fname" | awk '{print toupper($1)}')"
@@ -635,6 +981,9 @@ jobs:
           {
             if [[ "$IS_TAG" == "true" ]]; then
               printf '**Changelog:** https://github.com/%s/blob/%s/CHANGELOG.md\n\n' "$GITHUB_REPOSITORY" "$RELEASE_TAG"
+            fi
+            if [[ "$has_macos" -eq 1 && "$MACOS_DEVELOPER_SIGNED" != "true" ]]; then
+              printf '> **macOS note:** macOS builds are ad-hoc signed (not Apple Developer signed or notarized). On first launch, right-click the app and choose **Open** (or allow it in **System Settings > Privacy & Security**).\n\n'
             fi
             printf '| File | SHA256 |\n| --- | --- |\n%s\n' "$table"
           } > RELEASE_BODY.md

@@ -60,7 +60,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # ubuntu-24.04 and windows-latest are required; hosted macos-latest is best-effort/optional
+        # so macOS runner capacity outages never fail day-to-day CI.
         os: [ubuntu-24.04, windows-latest, macos-latest]
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
